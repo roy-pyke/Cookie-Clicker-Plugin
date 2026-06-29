@@ -1,0 +1,932 @@
+{
+  "schemaVersion": "2.0.0",
+  "name": "Cookie Clicker State Schema",
+  "buildingSlotCount": 20,
+  "topLevelOrder": [
+    "economyState",
+    "bankReserveState",
+    "buildingState",
+    "upgradeState",
+    "achievementMilkState",
+    "buffState",
+    "shimmerState",
+    "grandmapocalypseState",
+    "pantheonState",
+    "grimoireState",
+    "gardenState",
+    "stockMarketState",
+    "dragonState",
+    "sugarLumpState",
+    "seasonState",
+    "ascensionState",
+    "priceModifierState",
+    "automationState",
+    "candidateState",
+    "environmentState"
+  ],
+  "stateTemplate": {
+    "economyState": {
+      "cookies": null,
+      "bank": null,
+      "baseCps": null,
+      "liveCps": null,
+      "rawCps": null,
+      "cookiesPerClick": null,
+      "effectiveClickCps": null,
+      "cookiesEarnedThisAscension": null,
+      "cookiesBakedThisRun": null,
+      "cookiesBakedAllTime": null,
+      "highestUnbuffedCpsThisAscension": null
+    },
+    "bankReserveState": {
+      "targetCookies": null,
+      "targetSecondsOfBaseCps": null,
+      "targetSecondsOfLiveCps": null,
+      "reason": null,
+      "hardReserve": null,
+      "softReserve": null,
+      "penaltyIfViolated": null,
+      "bankAfterCandidatePurchase": null,
+      "reserveSatisfied": null
+    },
+    "buildingState": {
+      "buildingCounts": [],
+      "buildingLevels": [],
+      "buildingPrices": [],
+      "buildingSellValues": [],
+      "buildingBaseCps": [],
+      "buildingEffectiveCps": [],
+      "buildingCpsContribution": [],
+      "bulkBuyCosts": {
+        "buy1": [],
+        "buy10": [],
+        "buy100": [],
+        "buyMax": []
+      },
+      "bulkBuyGains": {
+        "buy1": [],
+        "buy10": [],
+        "buy100": [],
+        "buyMax": []
+      },
+      "nextBuildingThresholds": [],
+      "sellEfficiency": []
+    },
+    "upgradeState": {
+      "ownedUpgrades": [],
+      "storeUpgrades": [],
+      "affordableStoreUpgrades": [],
+      "visibleButUnaffordableUpgrades": [],
+      "lockedKnownUpgrades": [],
+      "upgradeCandidates": [],
+      "upgradeChains": [],
+      "nextUnlocks": {
+        "buildingThresholdUnlocks": [],
+        "achievementUnlocks": [],
+        "goldenCookieUnlocks": [],
+        "researchUnlocks": [],
+        "seasonUnlocks": [],
+        "heavenlyUnlocks": []
+      },
+      "upgradeMetadata": [],
+      "toggleUpgradesState": [],
+      "researchState": {
+        "isResearchActive": null,
+        "currentResearchUpgrade": null,
+        "nextResearchUpgrade": null,
+        "timeRemaining": null,
+        "researchPurchased": [],
+        "oneMindUnlocked": null,
+        "grandmapocalypseProgress": null
+      },
+      "seasonalDrops": {
+        "christmasDrops": [],
+        "halloweenDrops": [],
+        "easterEggs": [],
+        "valentinesUpgrades": [],
+        "businessDayUpgrades": [],
+        "missingDrops": [],
+        "dropRateModifiers": []
+      },
+      "heavenlyUpgrades": {
+        "owned": [],
+        "available": [],
+        "affordable": [],
+        "lockedKnown": [],
+        "permanentUpgradeSlots": [],
+        "nextImportantHeavenlyUpgrade": null
+      }
+    },
+    "achievementMilkState": {
+      "achievements": [],
+      "achievementCount": null,
+      "normalAchievementCount": null,
+      "shadowAchievementCount": null,
+      "milk": null,
+      "milkProgress": null,
+      "kittenMultiplier": null,
+      "ownedKittenUpgrades": [],
+      "availableKittenUpgrades": [],
+      "nextAchievementTargets": []
+    },
+    "buffState": {
+      "buffs": [],
+      "cpsBuffs": [],
+      "clickBuffs": [],
+      "negativeBuffs": [],
+      "buffMultipliers": {
+        "cpsMultiplier": null,
+        "clickMultiplier": null,
+        "buildingMultiplier": null,
+        "priceMultiplier": null
+      },
+      "buffRemainingTimes": {},
+      "comboState": {
+        "isComboActive": null,
+        "comboType": null,
+        "activeComponents": [],
+        "estimatedValue": null,
+        "remainingWindow": null,
+        "recommendedAction": null
+      }
+    },
+    "shimmerState": {
+      "shimmersOnScreen": [],
+      "goldenCookiesOnScreen": null,
+      "wrathCookiesOnScreen": null,
+      "reindeerOnScreen": null,
+      "shimmerDetails": [],
+      "goldenCookieSystem": {
+        "clickedCount": null,
+        "missedCount": null,
+        "lastSpawnTime": null,
+        "lastClickTime": null,
+        "lastOutcome": null,
+        "previousOutcome": null,
+        "nextSpawnMin": null,
+        "nextSpawnMax": null,
+        "onScreenDuration": null,
+        "effectDurationMultiplier": null,
+        "frequencyMultiplier": null
+      },
+      "wrathCookieSystem": {},
+      "reindeerSystem": {}
+    },
+    "grandmapocalypseState": {
+      "grandmapocalypseStage": null,
+      "researchState": null,
+      "pledgeState": {
+        "active": null,
+        "remainingTime": null,
+        "canBuyPledge": null,
+        "pledgeCost": null
+      },
+      "covenantState": {
+        "active": null,
+        "cpsPenalty": null,
+        "canRevoke": null,
+        "revokeCost": null
+      },
+      "wrinklers": [],
+      "wrinklerCount": null,
+      "maxWrinklers": null,
+      "totalSuckedCookies": null,
+      "wrathCookieRate": null
+    },
+    "pantheonState": {
+      "unlocked": null,
+      "templeLevel": null,
+      "slots": {
+        "diamond": null,
+        "ruby": null,
+        "jade": null
+      },
+      "activeSpirits": [],
+      "swapsRemaining": null,
+      "maxSwaps": null,
+      "nextSwapRechargeTime": null,
+      "spiritEffects": {
+        "cpsMultiplier": null,
+        "milkMultiplier": null,
+        "buildingMultiplier": null,
+        "goldenCookieModifier": null,
+        "wrinklerModifier": null,
+        "clickModifier": null,
+        "priceModifier": null
+      },
+      "godzamokState": {
+        "isSlotted": null,
+        "slot": null,
+        "active": null,
+        "remainingTime": null,
+        "buildingsSoldForBuff": null,
+        "currentClickMultiplier": null,
+        "sellableBuildings": [],
+        "recommendedSellPlan": []
+      }
+    },
+    "grimoireState": {
+      "unlocked": null,
+      "wizardTowerCount": null,
+      "wizardTowerLevel": null,
+      "currentMagic": null,
+      "maxMagic": null,
+      "magicRegen": null,
+      "spells": [],
+      "spellCosts": {
+        "forceTheHandOfFate": null,
+        "conjureBakedGoods": null,
+        "stretchTime": null,
+        "spontaneousEdifice": null,
+        "hagglerCharm": null,
+        "resurrectAbomination": null,
+        "diminishIneptitude": null,
+        "gamblerFeverDream": null
+      },
+      "canCast": [],
+      "castHistory": {
+        "totalSpellsCast": null,
+        "lastSpell": null,
+        "lastOutcome": null,
+        "lastBackfire": null,
+        "spellsCastThisAscension": null
+      },
+      "predictedSpellOutcomes": {
+        "nextFtHoF": null,
+        "nextFtHoFBackfire": null,
+        "secondFtHoF": null,
+        "confidence": null
+      },
+      "lumpRefillState": {
+        "canRefill": null,
+        "lastRefillTime": null,
+        "refillCooldownRemaining": null
+      }
+    },
+    "gardenState": {
+      "unlocked": null,
+      "farmLevel": null,
+      "plotSize": null,
+      "soil": null,
+      "isFrozen": null,
+      "nextTickTime": null,
+      "plants": [],
+      "unlockedSeeds": [],
+      "gardenEffects": {
+        "cpsMultiplier": null,
+        "goldenCookieFrequencyModifier": null,
+        "goldenCookieGainModifier": null,
+        "milkModifier": null,
+        "buildingModifier": null,
+        "clickModifier": null
+      },
+      "harvestTargets": []
+    },
+    "stockMarketState": {
+      "unlocked": null,
+      "bankLevel": null,
+      "officeLevel": null,
+      "brokers": null,
+      "goods": [],
+      "loans": {
+        "activeLoans": [],
+        "loanBuffs": [],
+        "loanDebuffs": [],
+        "remainingTime": null,
+        "canTakeLoan": null
+      },
+      "marketTick": null,
+      "profits": {
+        "currentProfit": null,
+        "lifetimeProfit": null,
+        "profitThisAscension": null
+      },
+      "highestUnbuffedCpsThisAscension": null
+    },
+    "dragonState": {
+      "unlocked": null,
+      "dragonLevel": null,
+      "dragonAuras": {
+        "primary": null,
+        "secondary": null
+      },
+      "auraSlots": null,
+      "canSwitchAura": null,
+      "switchAuraCost": null,
+      "dragonDrops": [],
+      "dragonBuffs": []
+    },
+    "sugarLumpState": {
+      "sugarLumps": null,
+      "totalSugarLumps": null,
+      "currentLumpType": null,
+      "lumpAge": null,
+      "timeToMature": null,
+      "timeToRipe": null,
+      "timeToFall": null,
+      "canHarvest": null,
+      "harvestChance": null,
+      "lumpSpendingPlan": []
+    },
+    "seasonState": {
+      "currentSeason": null,
+      "seasonRemainingTime": null,
+      "seasonSwitchCost": null,
+      "canSwitchSeason": null,
+      "seasonalUpgrades": [],
+      "seasonalDrops": [],
+      "santaState": {
+        "santaLevel": null,
+        "santaUpgrades": [],
+        "missingSantaUpgrades": [],
+        "canUpgradeSanta": null,
+        "upgradeCost": null
+      },
+      "reindeerState": {
+        "onScreen": null,
+        "spawnTime": null,
+        "remainingTime": null,
+        "clickedCount": null,
+        "missedCount": null,
+        "lastReward": null
+      }
+    },
+    "ascensionState": {
+      "ascensionCount": null,
+      "prestigeLevel": null,
+      "prestigeGainIfAscendNow": null,
+      "heavenlyChips": null,
+      "heavenlyChipsSpent": null,
+      "heavenlyChipsAvailable": null,
+      "heavenlyUpgradesOwned": [],
+      "heavenlyUpgradesAffordable": [],
+      "permanentUpgradeSlots": [],
+      "challengeMode": null,
+      "currentRunStartTime": null,
+      "currentRunDuration": null
+    },
+    "priceModifierState": {
+      "globalPriceMultiplier": null,
+      "buildingPriceMultipliers": [],
+      "upgradePriceMultipliers": [],
+      "activeDiscounts": [],
+      "activePriceDebuffs": []
+    },
+    "automationState": {
+      "mode": null,
+      "clickerEnabled": null,
+      "clicksPerSecond": null,
+      "autoGoldenCookieEnabled": null,
+      "autoPurchaseEnabled": null,
+      "autoSpellEnabled": null,
+      "autoWrinklerEnabled": null,
+      "lastDecisionTime": null,
+      "lastPurchase": null,
+      "currentTarget": null,
+      "decisionCooldown": null,
+      "safetyRules": {
+        "neverSpendBelowHardReserve": null,
+        "doNotSellKeyBuildings": null,
+        "doNotCastBadSpells": null,
+        "doNotClickWrathDuringUnsafeState": null,
+        "doNotAscendAutomaticallyWithoutApproval": null
+      }
+    },
+    "candidateState": {
+      "purchaseCandidates": [],
+      "upgradeCandidates": [],
+      "buildingCandidates": [],
+      "chainCandidates": [],
+      "comboCandidates": [],
+      "waitCandidates": [],
+      "bestCandidate": null
+    },
+    "environmentState": {
+      "gameVersion": null,
+      "platform": null,
+      "modded": null,
+      "activeMods": [],
+      "saveSeed": null,
+      "currentTime": null,
+      "tickRate": null,
+      "debugMode": null
+    }
+  },
+  "itemShapes": {
+    "upgradeCandidate": {
+      "id": null,
+      "name": null,
+      "state": null,
+      "price": null,
+      "unlockCondition": null,
+      "prerequisiteActions": [],
+      "prerequisiteCost": null,
+      "totalCostToReach": null,
+      "directCpsGain": null,
+      "chainCpsGain": null,
+      "strategicValue": null,
+      "timeToAffordByBaseCps": null,
+      "timeToAffordByLiveCps": null,
+      "timeToUnlock": null,
+      "risk": null,
+      "reason": null
+    },
+    "upgradeChain": {
+      "targetUpgrade": null,
+      "requiredActions": [],
+      "totalCost": null,
+      "totalExpectedGain": null,
+      "unlockDepth": null,
+      "priority": null,
+      "reason": null
+    },
+    "upgradeMetadata": {
+      "id": null,
+      "name": null,
+      "pool": null,
+      "type": null,
+      "price": null,
+      "order": null,
+      "effectType": null,
+      "affectedBuildings": [],
+      "multiplier": null,
+      "unlockCondition": null,
+      "isToggle": null,
+      "isSeasonal": null,
+      "isHeavenly": null,
+      "isResearch": null,
+      "isFortune": null,
+      "isCookieUpgrade": null,
+      "isKittenUpgrade": null,
+      "isGoldenCookieUpgrade": null
+    },
+    "toggleUpgrade": {
+      "name": null,
+      "enabled": null,
+      "costToEnable": null,
+      "costToDisable": null,
+      "cpsEffect": null,
+      "shimmerEffect": null,
+      "reason": null
+    },
+    "nextAchievementTarget": {
+      "achievement": null,
+      "requirement": null,
+      "currentProgress": null,
+      "remaining": null,
+      "estimatedCost": null,
+      "rewardValue": null
+    },
+    "buff": {
+      "name": null,
+      "type": null,
+      "multiplier": null,
+      "startTime": null,
+      "duration": null,
+      "remainingTime": null,
+      "affects": [],
+      "source": null,
+      "isPositive": null,
+      "isNegative": null
+    },
+    "shimmer": {
+      "id": null,
+      "type": null,
+      "spawnSource": null,
+      "spawnTime": null,
+      "duration": null,
+      "remainingTime": null,
+      "position": null,
+      "predictedOutcome": null,
+      "shouldClick": null
+    },
+    "wrinkler": {
+      "id": null,
+      "phase": null,
+      "hp": null,
+      "type": null,
+      "isShiny": null,
+      "suckedCookies": null,
+      "rewardIfPopped": null,
+      "isSucking": null,
+      "position": null
+    },
+    "sellEfficiency": {
+      "buildingId": null,
+      "sellCount": null,
+      "cookiesReturned": null,
+      "cpsLost": null,
+      "godzamokGain": null,
+      "buyBackCost": null,
+      "netComboValue": null
+    },
+    "recommendedSellPlan": {
+      "building": null,
+      "sellCount": null,
+      "cpsLost": null,
+      "cookiesGained": null,
+      "godzamokGain": null,
+      "buyBackCost": null,
+      "netValue": null
+    },
+    "spellCastability": {
+      "spellName": null,
+      "affordableByMagic": null,
+      "blockedByState": null,
+      "reason": null
+    },
+    "gardenPlant": {
+      "slot": null,
+      "plantType": null,
+      "age": null,
+      "maturity": null,
+      "isMature": null,
+      "timeToMature": null,
+      "timeToDecay": null,
+      "effects": [],
+      "canHarvest": null
+    },
+    "harvestTarget": {
+      "plant": null,
+      "expectedReward": null,
+      "bestHarvestWindow": null,
+      "comboRequired": null,
+      "shouldHarvestNow": null
+    },
+    "stockGood": {
+      "id": null,
+      "name": null,
+      "currentPrice": null,
+      "restingValue": null,
+      "stockOwned": null,
+      "maxStock": null,
+      "averageBuyPrice": null,
+      "mode": null,
+      "delta": null,
+      "history": []
+    },
+    "lumpSpendingPlan": {
+      "target": null,
+      "cost": null,
+      "benefit": null,
+      "priority": null,
+      "reason": null
+    },
+    "permanentUpgradeSlot": {
+      "slotId": null,
+      "upgradeId": null,
+      "upgradeName": null,
+      "value": null
+    },
+    "lastPurchase": {
+      "type": null,
+      "id": null,
+      "name": null,
+      "cost": null,
+      "expectedGain": null,
+      "reason": null
+    },
+    "buildingCandidate": {
+      "buildingId": null,
+      "buyAmount": null,
+      "cost": null,
+      "directCpsGain": null,
+      "chainGain": null,
+      "unlocks": [],
+      "paybackTime": null,
+      "roi": null,
+      "bankAfterPurchase": null,
+      "reservePenalty": null,
+      "score": null
+    },
+    "chainCandidate": {
+      "target": null,
+      "requiredActions": [],
+      "totalCost": null,
+      "totalGain": null,
+      "timeToComplete": null,
+      "risk": null,
+      "score": null,
+      "reason": null
+    },
+    "waitCandidate": {
+      "target": null,
+      "waitTime": null,
+      "expectedValue": null,
+      "opportunityCost": null,
+      "reason": null
+    },
+    "bestCandidate": {
+      "action": null,
+      "target": null,
+      "cost": null,
+      "expectedGain": null,
+      "score": null,
+      "reason": null,
+      "risks": []
+    }
+  },
+  "enums": {
+    "upgradeCandidateState": [
+      "owned",
+      "visible_affordable",
+      "visible_unaffordable",
+      "locked_but_known",
+      "locked_but_worth_unlocking",
+      "locked_irrelevant_now"
+    ],
+    "bankReserveReason": [
+      "lucky_cap",
+      "combo_preparation",
+      "next_chain_upgrade",
+      "ascension_push",
+      "manual_override",
+      "safety_margin"
+    ],
+    "buffType": [
+      "cps",
+      "click",
+      "building",
+      "negative",
+      "special",
+      "combo"
+    ],
+    "shimmerType": [
+      "golden_cookie",
+      "wrath_cookie",
+      "reindeer",
+      "cookie_storm_drop",
+      "cookie_chain",
+      "spell_cookie"
+    ],
+    "grandmapocalypseStage": [
+      "inactive",
+      "awoken",
+      "displeased",
+      "angered"
+    ],
+    "wrinklerPhase": [
+      "spawning",
+      "sucking",
+      "popping",
+      "absent"
+    ],
+    "pantheonSlot": [
+      "diamond",
+      "ruby",
+      "jade"
+    ],
+    "season": [
+      "none",
+      "christmas",
+      "halloween",
+      "easter",
+      "valentines",
+      "business_day",
+      "fools"
+    ],
+    "automationMode": [
+      "idle",
+      "active",
+      "combo",
+      "ascension_push",
+      "lump_management",
+      "manual_override"
+    ],
+    "platform": [
+      "web",
+      "steam",
+      "mobile"
+    ]
+  },
+  "fullStateFields": {
+    "economyState": [
+      "cookies",
+      "bank",
+      "baseCps",
+      "liveCps",
+      "rawCps",
+      "cookiesPerClick",
+      "effectiveClickCps",
+      "cookiesEarnedThisAscension",
+      "cookiesBakedThisRun",
+      "cookiesBakedAllTime",
+      "highestUnbuffedCpsThisAscension"
+    ],
+    "bankReserveState": [
+      "targetCookies",
+      "targetSecondsOfBaseCps",
+      "targetSecondsOfLiveCps",
+      "reason",
+      "hardReserve",
+      "softReserve",
+      "penaltyIfViolated",
+      "bankAfterCandidatePurchase",
+      "reserveSatisfied"
+    ],
+    "buildingState": [
+      "buildingCounts",
+      "buildingLevels",
+      "buildingPrices",
+      "buildingSellValues",
+      "buildingBaseCps",
+      "buildingEffectiveCps",
+      "buildingCpsContribution",
+      "bulkBuyCosts",
+      "bulkBuyGains",
+      "nextBuildingThresholds",
+      "sellEfficiency"
+    ],
+    "upgradeState": [
+      "ownedUpgrades",
+      "storeUpgrades",
+      "affordableStoreUpgrades",
+      "visibleButUnaffordableUpgrades",
+      "lockedKnownUpgrades",
+      "upgradeCandidates",
+      "upgradeChains",
+      "nextUnlocks",
+      "upgradeMetadata",
+      "toggleUpgradesState",
+      "researchState",
+      "seasonalDrops",
+      "heavenlyUpgrades"
+    ],
+    "achievementMilkState": [
+      "achievements",
+      "achievementCount",
+      "normalAchievementCount",
+      "shadowAchievementCount",
+      "milk",
+      "milkProgress",
+      "kittenMultiplier",
+      "ownedKittenUpgrades",
+      "availableKittenUpgrades",
+      "nextAchievementTargets"
+    ],
+    "buffState": [
+      "buffs",
+      "cpsBuffs",
+      "clickBuffs",
+      "negativeBuffs",
+      "buffMultipliers",
+      "buffRemainingTimes",
+      "comboState"
+    ],
+    "shimmerState": [
+      "shimmersOnScreen",
+      "goldenCookiesOnScreen",
+      "wrathCookiesOnScreen",
+      "reindeerOnScreen",
+      "shimmerDetails",
+      "goldenCookieSystem",
+      "wrathCookieSystem",
+      "reindeerSystem"
+    ],
+    "grandmapocalypseState": [
+      "grandmapocalypseStage",
+      "researchState",
+      "pledgeState",
+      "covenantState",
+      "wrinklers",
+      "wrinklerCount",
+      "maxWrinklers",
+      "totalSuckedCookies",
+      "wrathCookieRate"
+    ],
+    "pantheonState": [
+      "unlocked",
+      "templeLevel",
+      "slots",
+      "activeSpirits",
+      "swapsRemaining",
+      "maxSwaps",
+      "nextSwapRechargeTime",
+      "spiritEffects",
+      "godzamokState"
+    ],
+    "grimoireState": [
+      "unlocked",
+      "wizardTowerCount",
+      "wizardTowerLevel",
+      "currentMagic",
+      "maxMagic",
+      "magicRegen",
+      "spells",
+      "spellCosts",
+      "canCast",
+      "castHistory",
+      "predictedSpellOutcomes",
+      "lumpRefillState"
+    ],
+    "gardenState": [
+      "unlocked",
+      "farmLevel",
+      "plotSize",
+      "soil",
+      "isFrozen",
+      "nextTickTime",
+      "plants",
+      "unlockedSeeds",
+      "gardenEffects",
+      "harvestTargets"
+    ],
+    "stockMarketState": [
+      "unlocked",
+      "bankLevel",
+      "officeLevel",
+      "brokers",
+      "goods",
+      "loans",
+      "marketTick",
+      "profits",
+      "highestUnbuffedCpsThisAscension"
+    ],
+    "dragonState": [
+      "unlocked",
+      "dragonLevel",
+      "dragonAuras",
+      "auraSlots",
+      "canSwitchAura",
+      "switchAuraCost",
+      "dragonDrops",
+      "dragonBuffs"
+    ],
+    "sugarLumpState": [
+      "sugarLumps",
+      "totalSugarLumps",
+      "currentLumpType",
+      "lumpAge",
+      "timeToMature",
+      "timeToRipe",
+      "timeToFall",
+      "canHarvest",
+      "harvestChance",
+      "lumpSpendingPlan"
+    ],
+    "seasonState": [
+      "currentSeason",
+      "seasonRemainingTime",
+      "seasonSwitchCost",
+      "canSwitchSeason",
+      "seasonalUpgrades",
+      "seasonalDrops",
+      "santaState",
+      "reindeerState"
+    ],
+    "ascensionState": [
+      "ascensionCount",
+      "prestigeLevel",
+      "prestigeGainIfAscendNow",
+      "heavenlyChips",
+      "heavenlyChipsSpent",
+      "heavenlyChipsAvailable",
+      "heavenlyUpgradesOwned",
+      "heavenlyUpgradesAffordable",
+      "permanentUpgradeSlots",
+      "challengeMode",
+      "currentRunStartTime",
+      "currentRunDuration"
+    ],
+    "priceModifierState": [
+      "globalPriceMultiplier",
+      "buildingPriceMultipliers",
+      "upgradePriceMultipliers",
+      "activeDiscounts",
+      "activePriceDebuffs"
+    ],
+    "automationState": [
+      "mode",
+      "clickerEnabled",
+      "clicksPerSecond",
+      "autoGoldenCookieEnabled",
+      "autoPurchaseEnabled",
+      "autoSpellEnabled",
+      "autoWrinklerEnabled",
+      "lastDecisionTime",
+      "lastPurchase",
+      "currentTarget",
+      "decisionCooldown",
+      "safetyRules"
+    ],
+    "candidateState": [
+      "purchaseCandidates",
+      "upgradeCandidates",
+      "buildingCandidates",
+      "chainCandidates",
+      "comboCandidates",
+      "waitCandidates",
+      "bestCandidate"
+    ],
+    "environmentState": [
+      "gameVersion",
+      "platform",
+      "modded",
+      "activeMods",
+      "saveSeed",
+      "currentTime",
+      "tickRate",
+      "debugMode"
+    ]
+  }
+}
