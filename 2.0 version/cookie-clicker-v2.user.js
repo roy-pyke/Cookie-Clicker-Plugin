@@ -1148,6 +1148,7 @@
       goldenCookiesOnScreen: shimmerModel.goldenCookiesOnScreen,
       wrathCookiesOnScreen: shimmerModel.wrathCookiesOnScreen,
       buildingsOwned,
+      activeBuffNames: buffModel.buffs.map((buff) => safeString(buff.name, "")).filter(Boolean),
       dragonflightActive: buffModel.buffs.some((buff) => /dragonflight/i.test(buff.name || "") && safeNonNegative(buff.remainingTime, 0) > 0),
       diminishIneptitudeActive: state.diminishIneptitudeActive === true || buffModel.buffs.some((buff) => /magic adept|diminish ineptitude/i.test(buff.name || "") && safeNonNegative(buff.remainingTime, 0) > 0),
       magicIneptActive: state.magicIneptActive === true || buffModel.buffs.some((buff) => /magic inept/i.test(buff.name || "") && safeNonNegative(buff.remainingTime, 0) > 0),
@@ -1158,6 +1159,12 @@
       wizardTowerCount: safeNonNegative(state.wizardTowerCount, null),
       wizardTowerLevel: safeNonNegative(state.wizardTowerLevel, null),
       fthofCost,
+      failChance: safeNonNegative(state.fthofFailChance, null),
+      runtimeAlgorithmVerified: state.fthofRuntimeCheck && state.fthofRuntimeCheck.verified === true,
+      runtimeAlgorithmReason: state.fthofRuntimeCheck && state.fthofRuntimeCheck.reason,
+      runtimeAlgorithmWarnings: state.fthofRuntimeCheck && state.fthofRuntimeCheck.warnings,
+      spellName: state.fthofSpellName,
+      spellId: state.fthofSpellId,
       explicitPrediction: exactPrediction,
       __testOnlyExactFtHoFOutcomes: predicted.__testOnlyExactFtHoFOutcomes
     }, {
@@ -1184,10 +1191,14 @@
         secondFtHoFBackfire: fthofPrediction.second ? fthofPrediction.second.backfire === true : false,
         confidence: fthofPrediction.confidence || "unknown",
         predictionVersion: fthofPrediction.predictionVersion,
+        reason: fthofPrediction.reason,
         warnings: fthofPrediction.warnings,
         seasonVariants: fthofPrediction.seasonVariants,
         nextFtHoFPrediction: fthofPrediction.next,
         secondFtHoFPrediction: fthofPrediction.second,
+        branchTrace: fthofPrediction.branchTrace,
+        randomTrace: fthofPrediction.randomTrace,
+        predictionContext: fthofPrediction.predictionContext,
         riskFlags: fthofPrediction.riskFlags
       },
       forceTheHandOfFate: {
@@ -1471,7 +1482,7 @@
     const confidence = predicted.confidence || "unknown";
     const riskFlags = unique(normalizeArray(predicted.warnings).concat(normalizeArray(predicted.riskFlags)));
     const valuableNext = nextPrediction && ["S", "A"].includes(nextPrediction.valueTier);
-    const canTrust = confidence === "exact" || confidence === "high";
+    const canTrust = confidence === "exact";
     const canCast = grimoireModel.currentMagic >= safeNonNegative(grimoireModel.spellCosts.forceTheHandOfFate, Infinity);
     const hasComboContext = comboScore >= safeNonNegative(config.comboMinimumScoreToExecute, 500) ||
       (nextPrediction && nextPrediction.outcome === "Click Frenzy" && (activeBuffFlags.frenzy || activeBuffFlags.buildingSpecial));
@@ -1517,6 +1528,9 @@
       next: null,
       second: null,
       seasonVariants: [],
+      branchTrace: [],
+      randomTrace: [],
+      predictionContext: null,
       riskFlags
     };
 
@@ -1543,6 +1557,9 @@
         next,
         second,
         seasonVariants: normalizeArray(safeOptions.seasonVariants || safeInput.seasonVariants),
+        branchTrace: [{ offset: 1, branch: "test_only_exact_outcomes" }],
+        randomTrace: [],
+        predictionContext: buildFtHoFPredictionContext(safeInput),
         riskFlags
       };
     }
@@ -1554,28 +1571,45 @@
       ["maxMagic", "missing_max_magic"],
       ["wizardTowerCount", "missing_wizard_tower_count"],
       ["wizardTowerLevel", "missing_wizard_tower_level"],
-      ["fthofCost", "missing_fthof_cost"]
+      ["fthofCost", "missing_fthof_cost"],
+      ["failChance", "missing_fail_chance"]
     ];
     requiredNumberFields.forEach(([field, warning]) => {
       if (!Number.isFinite(Number(safeInput[field]))) warnings.push(warning);
     });
     if (safeInput.currentSeason === null || safeInput.currentSeason === undefined) warnings.push("missing_current_season");
+    if (!Array.isArray(safeInput.activeBuffNames)) warnings.push("missing_active_buff_names");
     if (warnings.length) return Object.assign(baseOutput, { warnings });
+
+    if (safeInput.runtimeAlgorithmVerified !== true) {
+      const algorithmWarnings = normalizeArray(safeInput.runtimeAlgorithmWarnings);
+      return Object.assign(baseOutput, {
+        confidence: "unsafe",
+        reason: safeInput.runtimeAlgorithmReason || "fthof_runtime_algorithm_not_verified",
+        warnings: unique(warnings.concat(["fthof_runtime_algorithm_not_verified"], algorithmWarnings)),
+        predictionContext: buildFtHoFPredictionContext(safeInput)
+      });
+    }
 
     const next = simulateFtHoFCastAtOffset(safeInput, Math.floor(Number(safeInput.totalSpellsCast)), 1);
     const second = simulateFtHoFCastAtOffset(safeInput, Math.floor(Number(safeInput.totalSpellsCast)) + 1, 2);
     if (next && next.backfire) riskFlags.push(RISK_FLAGS.spellBackfireRisk);
     if (second && second.backfire) riskFlags.push("second_spell_backfire_risk");
     const seasonVariants = buildFtHoFSeasonVariants(safeInput);
+    const branchTrace = normalizeArray(next && next.branchTrace).concat(normalizeArray(second && second.branchTrace));
+    const randomTrace = normalizeArray(next && next.randomTrace).concat(normalizeArray(second && second.randomTrace));
     return {
       canPredict: Boolean(next),
       confidence: next ? "exact" : "unknown",
-      predictionVersion: "fthof-exact-v2.cookie-clicker-2.052",
+      predictionVersion: "fthof-exact-v2.cookie-clicker-runtime-verified",
       reason: next ? "exact_cookie_clicker_grimoire_algorithm" : "prediction_failed",
       warnings,
       next,
       second,
       seasonVariants,
+      branchTrace,
+      randomTrace,
+      predictionContext: buildFtHoFPredictionContext(safeInput),
       riskFlags: unique(riskFlags)
     };
   }
@@ -1595,24 +1629,56 @@
     });
   }
 
+  function buildFtHoFPredictionContext(input) {
+    return {
+      seed: safeString(input && input.seed, null),
+      totalSpellsCast: numberOrNull(input && input.totalSpellsCast),
+      currentSeason: safeString(input && input.currentSeason, null),
+      currentMagic: numberOrNull(input && input.currentMagic),
+      maxMagic: numberOrNull(input && input.maxMagic),
+      spellCost: numberOrNull(input && input.fthofCost),
+      failChance: numberOrNull(input && input.failChance),
+      goldenCookiesOnScreen: numberOrNull(input && input.goldenCookiesOnScreen),
+      wrathCookiesOnScreen: numberOrNull(input && input.wrathCookiesOnScreen),
+      buildingsOwned: numberOrNull(input && input.buildingsOwned),
+      activeBuffNames: normalizeArray(input && input.activeBuffNames),
+      dragonflightActive: input && input.dragonflightActive === true,
+      runtimeAlgorithmVerified: input && input.runtimeAlgorithmVerified === true,
+      runtimeAlgorithmReason: safeString(input && input.runtimeAlgorithmReason, null),
+      spellName: safeString(input && input.spellName, null),
+      spellId: numberOrNull(input && input.spellId)
+    };
+  }
+
   function simulateFtHoFCastAtOffset(input, spellOffset, outputOffset) {
     const random = createCookieClickerSeededRandom(`${String(input.seed)}/${spellOffset}`);
-    const failChance = computeFtHoFFailChance(input);
-    const failRoll = random();
+    const randomTrace = [];
+    const branchTrace = [];
+    const draw = createFtHoFRandomDraw(random, randomTrace, outputOffset);
+    const failChance = Number.isFinite(Number(input.failChance)) ? clamp01(Number(input.failChance)) : computeFtHoFFailChance(input);
+    const failRoll = draw("fail_roll");
     const backfire = failRoll >= 1 - failChance;
+    branchTrace.push({ offset: outputOffset, branch: backfire ? "backfire" : "success", failChance, failRoll });
     // Cookie Clicker constructs the shimmer before assigning its forced result.
     // The golden shimmer init consumes season sprite RNG, then x/y position RNG.
-    consumeFtHoFShimmerInitRandoms(random, input.currentSeason);
+    consumeFtHoFShimmerInitRandoms(draw, input.currentSeason, branchTrace, outputOffset);
     const internalOutcome = backfire
-      ? simulateFtHoFBackfireOutcome(random)
-      : simulateFtHoFSuccessOutcome(random, input);
+      ? simulateFtHoFBackfireOutcome(draw, branchTrace, outputOffset)
+      : simulateFtHoFSuccessOutcome(draw, input, branchTrace, outputOffset);
     const outcome = mapFtHoFInternalOutcome(internalOutcome);
-    return normalizePredictedOutcome({
+    const prediction = normalizePredictedOutcome({
       outcome,
       backfire,
       probability: backfire ? failChance : 1 - failChance,
-      isNegative: backfire || /ruin|clot|cursed finger/i.test(outcome)
+      isNegative: backfire || /ruin|clot|cursed finger/i.test(outcome),
+      seedUsed: `${String(input.seed)}/${spellOffset}`,
+      spellOffset,
+      randomTrace,
+      branchTrace,
+      failChance,
+      internalOutcome
     }, backfire, outputOffset);
+    return prediction;
   }
 
   function computeFtHoFFailChance(input) {
@@ -1626,33 +1692,71 @@
     return clamp01(failChance);
   }
 
-  function consumeFtHoFShimmerInitRandoms(random, season) {
+  function createFtHoFRandomDraw(random, trace, offset) {
+    return function draw(label) {
+      const value = random();
+      trace.push({ offset, label, value });
+      return value;
+    };
+  }
+
+  function consumeFtHoFShimmerInitRandoms(draw, season, branchTrace, outputOffset) {
     const normalizedSeason = String(season || "").toLowerCase();
-    if (["valentines", "fools", "easter", "halloween"].includes(normalizedSeason)) random();
-    random();
-    random();
+    if (["valentines", "fools", "easter", "halloween"].includes(normalizedSeason)) {
+      draw("shimmer_season_sprite");
+      branchTrace.push({ offset: outputOffset, branch: "shimmer_season_sprite", season: normalizedSeason });
+    }
+    draw("shimmer_x");
+    draw("shimmer_y");
   }
 
-  function simulateFtHoFSuccessOutcome(random, input) {
+  function simulateFtHoFSuccessOutcome(draw, input, branchTrace, outputOffset) {
     const choices = ["frenzy", "multiply cookies"];
-    if (input.dragonflightActive !== true) choices.push("click frenzy");
-    if (random() < 0.1) choices.push("cookie storm", "cookie storm", "blab");
-    if (safeNonNegative(input.buildingsOwned, 0) >= 10 && random() < 0.25) choices.push("building special");
-    if (random() < 0.15) return "cookie storm drop";
-    if (random() < 0.0001) choices.push("free sugar lump");
-    return chooseDeterministic(choices, random);
+    if (input.dragonflightActive !== true) {
+      choices.push("click frenzy");
+    } else {
+      branchTrace.push({ offset: outputOffset, branch: "dragonflight_suppressed_click_frenzy" });
+    }
+    const stormRoll = draw("success_cookie_storm_roll");
+    if (stormRoll < 0.1) choices.push("cookie storm", "cookie storm", "blab");
+    const buildingsOwned = safeNonNegative(input.buildingsOwned, 0);
+    if (buildingsOwned >= 10) {
+      const buildingRoll = draw("success_building_special_roll");
+      if (buildingRoll < 0.25) choices.push("building special");
+    } else {
+      branchTrace.push({ offset: outputOffset, branch: "building_special_ineligible", buildingsOwned });
+    }
+    const stormDropRoll = draw("success_cookie_storm_drop_roll");
+    if (stormDropRoll < 0.15) {
+      choices.length = 0;
+      choices.push("cookie storm drop");
+      branchTrace.push({ offset: outputOffset, branch: "cookie_storm_drop_choices_replaced" });
+    }
+    const sugarLumpRoll = draw("success_free_sugar_lump_roll");
+    if (sugarLumpRoll < 0.0001) choices.push("free sugar lump");
+    return chooseDeterministic(choices, draw, "success_choice", branchTrace, outputOffset);
   }
 
-  function simulateFtHoFBackfireOutcome(random) {
+  function simulateFtHoFBackfireOutcome(draw, branchTrace, outputOffset) {
     let choices = ["clot", "ruin cookies"];
-    if (random() < 0.1) choices.push("cursed finger", "blood frenzy");
-    if (random() < 0.003) choices.push("free sugar lump");
-    if (random() < 0.1) choices = ["blab"];
-    return chooseDeterministic(choices, random);
+    const cursedRoll = draw("backfire_cursed_or_blood_roll");
+    if (cursedRoll < 0.1) choices.push("cursed finger", "blood frenzy");
+    const sugarLumpRoll = draw("backfire_free_sugar_lump_roll");
+    if (sugarLumpRoll < 0.003) choices.push("free sugar lump");
+    const blabRoll = draw("backfire_blab_roll");
+    if (blabRoll < 0.1) {
+      choices = ["blab"];
+      branchTrace.push({ offset: outputOffset, branch: "backfire_blab_choices_replaced" });
+    }
+    return chooseDeterministic(choices, draw, "backfire_choice", branchTrace, outputOffset);
   }
 
-  function chooseDeterministic(values, random) {
-    return values[Math.floor(random() * values.length)];
+  function chooseDeterministic(values, draw, label, branchTrace, outputOffset) {
+    const choiceRoll = draw(label || "choice");
+    const index = Math.floor(choiceRoll * values.length);
+    const choice = values[index];
+    if (branchTrace) branchTrace.push({ offset: outputOffset, branch: label || "choice", choice, choiceIndex: index, choices: values.slice() });
+    return choice;
   }
 
   function mapFtHoFInternalOutcome(outcome) {
@@ -1660,7 +1764,8 @@
     if (text === "frenzy") return "Frenzy";
     if (text === "multiply cookies") return "Lucky";
     if (text === "click frenzy") return "Click Frenzy";
-    if (text === "cookie storm" || text === "cookie storm drop") return "Cookie Storm";
+    if (text === "cookie storm") return "Cookie Storm";
+    if (text === "cookie storm drop") return "Cookie Storm Drop";
     if (text === "cookie chain" || text === "chain cookie") return "Cookie Chain";
     if (text === "building special") return "Building Special";
     if (text === "blab") return "Blab";
@@ -1765,7 +1870,13 @@
       isClickBuff: /click frenzy|dragonflight/i.test(outcome),
       isCpsBuff: /elder frenzy|dragon harvest|building special/i.test(outcome) || /^frenzy$/i.test(outcome),
       isNegative: backfire || source.isNegative === true || /ruin|clot/i.test(outcome),
-      valueTier
+      valueTier,
+      seedUsed: safeString(source.seedUsed, null),
+      spellOffset: numberOrNull(source.spellOffset),
+      failChance: numberOrNull(source.failChance),
+      internalOutcome: safeString(source.internalOutcome, null),
+      randomTrace: normalizeArray(source.randomTrace),
+      branchTrace: normalizeArray(source.branchTrace)
     };
   }
 
@@ -2940,6 +3051,7 @@
     if (!grimoire || grimoire.unlocked !== true) return null;
     const prediction = grimoire.predictedSpellOutcomes || {};
     const nextPrediction = prediction.nextFtHoFPrediction || normalizePredictedOutcome(prediction.nextFtHoF, prediction.nextFtHoFBackfire, 1);
+    const expectedSpellCountBeforeCast = safeNonNegative(getPath(normalized.states, ["grimoireState", "castHistory", "totalSpellsCast"]), null);
     const expectedValue = safeNonNegative(getPath(combo, ["fthofPlan", "expectedValue"]), 0);
     const candidate = createComboCandidate(
       "combo:cast:fthof",
@@ -2951,6 +3063,11 @@
         predictedOutcome: prediction.nextFtHoF || null,
         predictedBackfire: prediction.nextFtHoFBackfire === true,
         predictionConfidence: prediction.confidence || "unknown",
+        expectedSpellCountBeforeCast,
+        expectedOutcome: prediction.nextFtHoF || null,
+        expectedBackfire: prediction.nextFtHoFBackfire === true,
+        expectedPredictionConfidence: prediction.confidence || "unknown",
+        plannedPredictionOffset: 0,
         expectedValue,
         castTiming: "blocked",
         magicCost: grimoire.spellCosts.forceTheHandOfFate
@@ -2989,7 +3106,7 @@
     if (automation.autoSpellEnabled !== true) return "autoSpellEnabled=false";
     if (config.allowFtHoFCast !== true && automation.allowFtHoFCast !== true) return "allowFtHoFCast=false";
     if (grimoire.currentMagic < safeNonNegative(grimoire.spellCosts.forceTheHandOfFate, Infinity)) return "insufficient_magic";
-    if (!(confidence === "exact" || confidence === "high")) return "spell_prediction_not_trusted";
+    if (confidence !== "exact") return "spell_prediction_not_trusted";
     if (prediction.nextFtHoFBackfire === true || nextPrediction && nextPrediction.backfire === true) return "spell_backfire_blocked";
     if (!nextPrediction || !["S", "A"].includes(nextPrediction.valueTier)) return "predicted_outcome_not_valuable";
     const hasComboContext = safeNonNegative(combo.comboScore, 0) >= safeNonNegative(config.comboMinimumScoreToExecute, 500) ||
@@ -3030,7 +3147,7 @@
     else if (!["CASTING_FTHOF", "DUALCAST_TOWER_SELL", "CASTING_SECOND_FTHOF"].includes(phase) && plan.reason !== "lower max magic for second FtHoF") blockedReason = "dual_cast_phase_not_ready";
     else if (safeNonNegative(plan.wizardTowersToSell, 0) <= 0) blockedReason = "invalid_building_amount";
     else if (safeNonNegative(plan.targetWizardTowersAfterSell, 0) < safeNonNegative(config.wizardTowerMinKeep, 1)) blockedReason = "wizardTowerMinKeep";
-    else if (!secondPrediction || !["S", "A"].includes(secondPrediction.valueTier) || !["exact", "high"].includes(prediction.confidence)) blockedReason = "second_fthof_prediction_not_valuable";
+    else if (!secondPrediction || !["S", "A"].includes(secondPrediction.valueTier) || prediction.confidence !== "exact") blockedReason = "second_fthof_prediction_not_valuable";
     else if (getPath(normalized.states, ["automationState", "buildingSellOperationActive"]) === true) blockedReason = "building_sell_operation_active";
     candidate.comboBlockedReason = blockedReason;
     if (blockedReason) {
@@ -6388,6 +6505,10 @@
     return Number.isFinite(number) ? number : fallback;
   }
 
+  function safeString(value, fallback) {
+    return value === null || value === undefined ? fallback : String(value);
+  }
+
   function safeNonNegative(value, fallback) {
     const number = Number(value);
     if (!Number.isFinite(number)) return fallback;
@@ -6490,6 +6611,16 @@
 
   const BUILDING_SLOT_COUNT = 20;
   const PANEL_ID = "cookie-clicker-v2-runtime-panel";
+  const PANEL_UI_STATE_KEY = "CookieClickerV2Runtime.panelUiState";
+  const PANEL_TABS = ["Main", "Combo", "FtHoF", "Actions", "Audit", "Logs"];
+  const DEFAULT_PANEL_UI_STATE = {
+    collapsed: false,
+    hidden: false,
+    compactMode: false,
+    selectedTab: "Main",
+    panelLeft: null,
+    panelTop: null
+  };
   const TOP_LEVEL_KEYS = [
     "economyState",
     "bankReserveState",
@@ -6558,6 +6689,36 @@
     "sell_buildings_for_godzamok",
     "high_frequency_click_burst",
     "combo_recovery"
+  ]);
+  const PURCHASE_RELATED_ACTIONS = new Set([
+    "buy_to_threshold",
+    "buy_building",
+    "buy_upgrade",
+    "bulk_buy",
+    "buy_best",
+    "purchase"
+  ]);
+  const BUILDING_SPECIAL_BUFF_NAMES = new Set([
+    "high-five",
+    "congregation",
+    "luxuriant harvest",
+    "ore vein",
+    "oiled-up",
+    "juicy profits",
+    "fervent adoration",
+    "manabloom",
+    "delicious lifeforms",
+    "breakthrough",
+    "righteous cataclysm",
+    "golden ages",
+    "extra cycles",
+    "solar flare",
+    "winning streak",
+    "macrocosm",
+    "refactoring",
+    "cosmic nursery",
+    "brainstorm",
+    "deduplication"
   ]);
 
   const DEFAULT_RUNTIME_CONFIG = {
@@ -6692,7 +6853,14 @@
     },
     lastCaptureCalibrationReport: null,
     testMathModel: null,
-    panel: null
+    panel: null,
+    panelUiState: null,
+    panelResizeBound: false,
+    panelDragMoved: false,
+    lastFtHoFCheck: null,
+    lastBuffCheck: null,
+    lastSafeFtHoFReadiness: null,
+    lastPanelActionResult: null
   };
 
   const RuntimeLogger = createRuntimeLogger();
@@ -6907,6 +7075,34 @@
     if (!candidate || candidate.action !== "buy_building") return false;
     if (getBuildingBuyAmount(candidate) !== 1) return true;
     return BULK_BUILDING_CANDIDATE_KINDS.has(normalizeBuildingCandidateKind(getBuildingCandidateKind(candidate)));
+  }
+
+  function isPurchaseRelatedCandidate(candidate) {
+    const action = normalizeBuildingCandidateKind(candidate && candidate.action);
+    if (PURCHASE_RELATED_ACTIONS.has(action)) return true;
+    return /purchase|bulk[_-]?buy|buy[_-]?to[_-]?threshold/.test(action);
+  }
+
+  function shouldSkipPurchaseCandidateBecauseBulkBuyOff(candidate, config, source) {
+    return source === "auto_loop" && config.allowBulkBuildingBuyExecution !== true && isPurchaseRelatedCandidate(candidate);
+  }
+
+  function buildAutoPurchaseSkipResult(candidate, gameState, modelResult) {
+    return {
+      ok: true,
+      skipped: true,
+      dryRun: Boolean(runtimeConfig.dryRun),
+      action: safeString(candidate && candidate.action, "observe"),
+      candidateId: safeString(candidate && candidate.id, null),
+      target: candidate && candidate.target ? clonePlain(candidate.target) : null,
+      method: "skipped",
+      beforeSnapshotSummary: summarizeState(gameState),
+      afterSnapshotSummary: null,
+      message: "Purchase candidate skipped because BulkBuy is off",
+      blockedReason: "bulk_buy_disabled",
+      error: null,
+      modelVersion: modelResult && modelResult.modelVersion ? modelResult.modelVersion : null
+    };
   }
 
   function isExecutableSingleBuildingBuy(candidate) {
@@ -7476,7 +7672,7 @@
 
   function captureShimmerState(Game) {
     const shimmersOnScreen = safeArray(Game.shimmers).map((shimmer, index) => {
-      const type = mapShimmerType(shimmer && shimmer.type);
+      const type = shimmer && (shimmer.wrath === 1 || shimmer.wrath === true) ? "wrath_cookie" : mapShimmerType(shimmer && shimmer.type);
       return {
         id: safeString(shimmer && shimmer.id, String(index)),
         type,
@@ -7694,6 +7890,12 @@
     state.supremeIntellectActive = state.supremeIntellectAuraMult > 0;
     state.diminishIneptitudeActive = typeof Game.hasBuff === "function" ? Boolean(callValue(() => Game.hasBuff("Magic adept"), false)) : Boolean(Game.buffs && Game.buffs["Magic adept"]);
     state.magicIneptActive = typeof Game.hasBuff === "function" ? Boolean(callValue(() => Game.hasBuff("Magic inept"), false)) : Boolean(Game.buffs && Game.buffs["Magic inept"]);
+    state.fthofSpellName = safeString(fthof && fthof.name, "Force the Hand of Fate");
+    state.fthofSpellId = safeNumber(fthof && fthof.id, null);
+    state.fthofFailChance = fthof && typeof minigame.getFailChance === "function" ? callNumber(() => minigame.getFailChance(fthof), null) : null;
+    if (state.fthofFailChance === null) warnings.push("Force the Hand of Fate fail chance could not be captured precisely");
+    state.fthofRuntimeCheck = inspectFtHoFRuntimeAlgorithm(Game, minigame, fthof, cost, state.fthofFailChance);
+    if (!state.fthofRuntimeCheck.verified) warnings.push("Force the Hand of Fate runtime algorithm could not be verified; prediction confidence is unsafe");
     state.castHistory = {
       totalSpellsCast: totalSpellsCast === undefined ? null : totalSpellsCast,
       spellsCastThisAscension: numberOrNull(minigame.spellsCast),
@@ -7715,6 +7917,10 @@
       supremeIntellectActive: false,
       diminishIneptitudeActive: false,
       magicIneptActive: false,
+      fthofSpellName: "Force the Hand of Fate",
+      fthofSpellId: null,
+      fthofFailChance: null,
+      fthofRuntimeCheck: { verified: false, reason: "grimoire_missing", warnings: ["grimoire_missing"], checks: {} },
       currentMagic: magic,
       maxMagic,
       magicRegen,
@@ -7734,6 +7940,82 @@
       predictedSpellOutcomes: { nextFtHoF: null, nextFtHoFBackfire: null, secondFtHoF: null, confidence: "unknown" },
       lumpRefillState: { canRefill: null, lastRefillTime: null, refillCooldownRemaining: null }
     };
+  }
+
+  function inspectFtHoFRuntimeAlgorithm(Game, minigame, spell, cost, failChance) {
+    const sources = {
+      win: functionSource(spell && spell.win),
+      fail: functionSource(spell && spell.fail),
+      failFunc: functionSource(spell && spell.failFunc),
+      castSpell: functionSource(minigame && minigame.castSpell),
+      getFailChance: functionSource(minigame && minigame.getFailChance)
+    };
+    const checks = {
+      hasSpell: Boolean(spell),
+      hasWinFunction: Boolean(sources.win),
+      hasFailFunction: Boolean(sources.fail),
+      castSeedsWithTotal: /seedrandom\s*\(\s*Game\.seed\s*\+\s*['"]\/['"]\s*\+\s*M\.spellsCastTotal\s*\)/.test(sources.castSpell),
+      castIncrementsTotal: /M\.spellsCastTotal\s*\+\+/.test(sources.castSpell),
+      castUsesFailChance: /Math\.random\s*\(\s*\)\s*<\s*\(\s*1\s*-\s*failChance\s*\)/.test(sources.castSpell),
+      failChanceUsesMagicAdept: /Magic adept/.test(sources.getFailChance),
+      failChanceUsesMagicInept: /Magic inept/.test(sources.getFailChance),
+      failChanceUsesSupremeIntellect: /Supreme Intellect/.test(sources.getFailChance),
+      failFuncUsesGoldenCount: /0\.15\s*\*\s*Game\.shimmerTypes\[['"]golden['"]\]\.n/.test(sources.failFunc),
+      winCreatesNoWrathGolden: /new Game\.shimmer\(['"]golden['"]\s*,\s*\{\s*noWrath\s*:\s*true\s*\}\s*\)/.test(sources.win),
+      winHasBaseChoices: /choices\.push\(['"]frenzy['"]\s*,\s*['"]multiply cookies['"]\)/.test(sources.win),
+      winChecksDragonflight: /Game\.hasBuff\(['"]Dragonflight['"]\)/.test(sources.win),
+      winHasCookieStormBranch: /Math\.random\s*\(\s*\)\s*<\s*0\.1/.test(sources.win) && /cookie storm/.test(sources.win) && /blab/.test(sources.win),
+      winHasBuildingSpecialBranch: /Game\.BuildingsOwned\s*>=\s*10/.test(sources.win) && /building special/.test(sources.win),
+      winHasCookieStormDropBranch: /Math\.random\s*\(\s*\)\s*<\s*0\.15/.test(sources.win) && /cookie storm drop/.test(sources.win),
+      winHasFreeSugarLumpBranch: /Math\.random\s*\(\s*\)\s*<\s*0\.0001/.test(sources.win) && /free sugar lump/.test(sources.win),
+      winUsesChoose: /newShimmer\.force\s*=\s*choose\(choices\)/.test(sources.win),
+      failCreatesWrathGolden: /new Game\.shimmer\(['"]golden['"]\s*,\s*\{\s*wrath\s*:\s*true\s*\}\s*\)/.test(sources.fail),
+      failHasBaseChoices: /choices\.push\(['"]clot['"]\s*,\s*['"]ruin cookies['"]\)/.test(sources.fail),
+      failHasCursedFingerBranch: /Math\.random\s*\(\s*\)\s*<\s*0\.1/.test(sources.fail) && /cursed finger/.test(sources.fail) && /blood frenzy/.test(sources.fail),
+      failHasFreeSugarLumpBranch: /Math\.random\s*\(\s*\)\s*<\s*0\.003/.test(sources.fail) && /free sugar lump/.test(sources.fail),
+      failHasBlabBranch: /Math\.random\s*\(\s*\)\s*<\s*0\.1/.test(sources.fail) && /blab/.test(sources.fail),
+      failUsesChoose: /newShimmer\.force\s*=\s*choose\(choices\)/.test(sources.fail)
+    };
+    const missingChecks = Object.keys(checks).filter((key) => checks[key] !== true);
+    const verified = missingChecks.length === 0;
+    return {
+      verified,
+      reason: verified ? "cookie_clicker_fthof_runtime_fingerprint_matched" : "cookie_clicker_fthof_runtime_fingerprint_mismatch",
+      gameVersion: safeString(Game && Game.version, null),
+      spellName: safeString(spell && spell.name, null),
+      spellId: safeNumber(spell && spell.id, null),
+      spellCost: numberOrNull(cost),
+      failChance: numberOrNull(failChance),
+      checks,
+      missingChecks,
+      sourceHashes: {
+        win: sourceHash(sources.win),
+        fail: sourceHash(sources.fail),
+        failFunc: sourceHash(sources.failFunc),
+        castSpell: sourceHash(sources.castSpell),
+        getFailChance: sourceHash(sources.getFailChance)
+      },
+      warnings: missingChecks
+    };
+  }
+
+  function functionSource(value) {
+    if (typeof value !== "function") return "";
+    try {
+      return Function.prototype.toString.call(value);
+    } catch (_error) {
+      return "";
+    }
+  }
+
+  function sourceHash(text) {
+    const source = safeString(text, "");
+    let hash = 2166136261;
+    for (let index = 0; index < source.length; index += 1) {
+      hash ^= source.charCodeAt(index);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    return hash.toString(16);
   }
 
   function captureGardenState(Game, warnings) {
@@ -8934,7 +9216,7 @@
     const target = candidate && candidate.target ? candidate.target : {};
     if (target.spellKey !== "forceTheHandOfFate" || target.spellGameKey !== "hand of fate") return blocked(base, "unsupported_spell_target", "Only Force the Hand of Fate is supported");
     const confidence = safeString(target.predictionConfidence || candidate && candidate.predictionConfidence, "unknown");
-    if (!["exact", "high"].includes(confidence)) return blocked(base, "spell_prediction_not_trusted", "FtHoF prediction is not trusted");
+    if (confidence !== "exact") return blocked(base, "spell_prediction_not_trusted", "FtHoF prediction is not exact");
     if (target.predictedBackfire === true) return blocked(base, "spell_backfire_blocked", "Predicted FtHoF backfire blocked");
     const wizardTowerCountTrace = {
       beforeCandidateExecution: getWizardTowerCount(),
@@ -8961,6 +9243,16 @@
     const beforeShimmerIds = captureShimmerIds(Game);
     const beforeShimmerCount = safeArray(Game.shimmers).length;
     const beforeTotalSpells = safeNumber(minigame.spellsCastTotal, safeNumber(minigame.spellsCast, null));
+    const expectedSpellCount = safeNumber(
+      target.expectedSpellCountBeforeCast != null ? target.expectedSpellCountBeforeCast : candidate && candidate.expectedSpellCountBeforeCast,
+      null
+    );
+    if (expectedSpellCount != null && beforeTotalSpells !== expectedSpellCount) {
+      return blocked(Object.assign(base, {
+        liveSpellsCastTotal: beforeTotalSpells,
+        expectedSpellCountBeforeCast: expectedSpellCount
+      }), "fthof_prediction_stale", "FtHoF cast blocked because prediction state is stale");
+    }
     wizardTowerCountTrace.beforeCast = getWizardTowerCount(Game);
     const castResult = callValue(() => minigame.castSpell(spell), false);
     if (castResult === false) return blocked(base, "castSpell_failed", "FtHoF cast API returned false");
@@ -9573,6 +9865,14 @@
         }
       }
       const candidate = modelResult.bestCandidate || { action: "observe", id: "no-best-candidate" };
+      if (shouldSkipPurchaseCandidateBecauseBulkBuyOff(candidate, runtimeConfig, runOptions.source)) {
+        const skippedResult = buildAutoPurchaseSkipResult(candidate, gameState, modelResult);
+        runtimeState.lastExecutionResult = skippedResult;
+        runtimeState.status = "idle";
+        RuntimeLogger.info("auto", skippedResult);
+        renderExecutionResult(skippedResult);
+        return { gameState, modelResult, executionResult: skippedResult };
+      }
       const guardedResult = runConservativePreflight(candidate, gameState, modelResult, runtimeConfig, runOptions.source);
       const manualComboBlock = runtimeConfig.comboManualArmRequired === true && isComboAction(candidate.action) && runtimeState.comboStateMachine.armed !== true
         ? buildGuardedExecutionResult("combo_manual_arm_required", "Combo action blocked because manual arm is required", candidate, gameState, modelResult)
@@ -9660,6 +9960,8 @@
     const shimmers = safeObject(gameState.shimmerState);
     const season = safeObject(gameState.seasonState);
     const buffs = safeArray(gameState.buffState && gameState.buffState.buffs);
+    const activeBuffNames = buffs.map((buff) => safeString(buff && buff.name, "")).filter(Boolean);
+    const dragon = safeObject(gameState.dragonState);
     const input = {
       seed: gameState.environmentState && (gameState.environmentState.seed || gameState.environmentState.saveSeed),
       totalSpellsCast: grimoire.castHistory && grimoire.castHistory.totalSpellsCast,
@@ -9667,6 +9969,7 @@
       goldenCookiesOnScreen: safeNumber(shimmers.goldenCookiesOnScreen, 0),
       wrathCookiesOnScreen: safeNumber(shimmers.wrathCookiesOnScreen, 0),
       buildingsOwned: safeNumber(grimoire.buildingsOwned, null),
+      activeBuffNames,
       dragonflightActive: buffs.some((buff) => /dragonflight/i.test(buff && buff.name || "") && safeNumber(buff.remainingTime, 0) > 0),
       diminishIneptitudeActive: grimoire.diminishIneptitudeActive === true,
       magicIneptActive: grimoire.magicIneptActive === true,
@@ -9676,23 +9979,70 @@
       maxMagic: grimoire.maxMagic,
       wizardTowerCount: grimoire.wizardTowerCount,
       wizardTowerLevel: grimoire.wizardTowerLevel,
-      fthofCost: grimoire.spellCosts && grimoire.spellCosts.forceTheHandOfFate
+      fthofCost: grimoire.spellCosts && grimoire.spellCosts.forceTheHandOfFate,
+      failChance: grimoire.fthofFailChance,
+      runtimeAlgorithmVerified: grimoire.fthofRuntimeCheck && grimoire.fthofRuntimeCheck.verified === true,
+      runtimeAlgorithmReason: grimoire.fthofRuntimeCheck && grimoire.fthofRuntimeCheck.reason,
+      runtimeAlgorithmWarnings: grimoire.fthofRuntimeCheck && grimoire.fthofRuntimeCheck.warnings,
+      spellName: grimoire.fthofSpellName,
+      spellId: grimoire.fthofSpellId
     };
     const prediction = mathModel.predictForceTheHandOfFate(input, {});
     return {
       ok: prediction.canPredict === true,
+      blockedReason: prediction.canPredict === true ? null : prediction.reason || "fthof_prediction_unavailable",
+      captureTimestamp: gameState.environmentState && gameState.environmentState.currentTime,
       seed: input.seed,
+      gameVersion: gameState.environmentState && gameState.environmentState.gameVersion,
       totalSpellCount: input.totalSpellsCast,
+      spellsCastTotal: input.totalSpellsCast,
+      capturedSpellsCastTotal: input.totalSpellsCast,
+      currentRealSpellsCastTotalAtCapture: grimoire.castHistory && grimoire.castHistory.totalSpellsCast,
+      spellName: input.spellName || "Force the Hand of Fate",
+      spellId: input.spellId,
       currentSeason: input.currentSeason,
       currentMagic: input.currentMagic,
       maxMagic: input.maxMagic,
+      magic: input.currentMagic,
       wizardTowerCount: input.wizardTowerCount,
       wizardTowerLevel: input.wizardTowerLevel,
+      buildingsOwned: input.buildingsOwned,
       fthofCost: input.fthofCost,
+      spellCost: input.fthofCost,
+      failChance: input.failChance,
+      activeBuffNames,
+      shimmerSummary: buildShimmerSummaryForDiagnostics(gameState),
+      dragonState: {
+        dragonAuras: clonePlain(dragon.dragonAuras || {}),
+        dragonflightActive: input.dragonflightActive,
+        dragonHarvestActive: activeBuffNames.some((name) => /dragon harvest/i.test(name)),
+        supremeIntellectAuraMult: input.supremeIntellectAuraMult
+      },
+      runtimeAlgorithmCheck: clonePlain(grimoire.fthofRuntimeCheck || null),
+      predictedFtHoFOutcome: prediction.next ? prediction.next.outcome : null,
+      predictionConfidence: prediction.confidence || "unknown",
+      predictionReason: prediction.reason || null,
+      randomTrace: clonePlain(prediction.randomTrace || []),
+      branchTrace: clonePlain(prediction.branchTrace || []),
       next: prediction.next,
       second: prediction.second,
       warnings: prediction.warnings,
       prediction
+    };
+  }
+
+  function buildShimmerSummaryForDiagnostics(gameState) {
+    const shimmerState = safeObject(gameState && gameState.shimmerState);
+    return {
+      goldenCookiesOnScreen: safeNumber(shimmerState.goldenCookiesOnScreen, 0),
+      wrathCookiesOnScreen: safeNumber(shimmerState.wrathCookiesOnScreen, 0),
+      reindeerOnScreen: safeNumber(shimmerState.reindeerOnScreen, 0),
+      shimmersOnScreen: safeArray(shimmerState.shimmersOnScreen).map((shimmer) => ({
+        id: safeString(shimmer && shimmer.id, null),
+        type: safeString(shimmer && shimmer.type, "unknown"),
+        remainingTime: safeNumber(shimmer && shimmer.remainingTime, null),
+        predictedOutcome: safeString(shimmer && shimmer.predictedOutcome, null)
+      }))
     };
   }
 
@@ -9968,7 +10318,13 @@
       return { ok: false, blockedReason: "fthof_shimmer_not_found", message: "FtHoF shimmer click was not verified" };
     }
     const candidate = step.candidate || { id: `combo-step:${step.id}`, action: step.action, target: step.target, confidence: "exact", executable: true, riskFlags: [] };
-    candidate.target = step.target;
+    candidate.target = Object.assign({}, step.target || {}, {
+      expectedSpellCountBeforeCast: step.expectedSpellCountBeforeCast,
+      expectedOutcome: step.expectedOutcome,
+      expectedBackfire: step.expectedBackfire,
+      expectedPredictionConfidence: step.expectedPredictionConfidence,
+      plannedPredictionOffset: step.plannedPredictionOffset
+    });
     return ActionExecutor.execute(candidate, gameState, modelResult, Object.assign({}, runtimeConfig, { __runtimeSource: "auto_loop" }));
   }
 
@@ -10011,8 +10367,8 @@
 
     if (expectedSpellCount == null || currentSpellCount == null || currentSpellCount !== expectedSpellCount) {
       validation.ok = false;
-      validation.blockedReason = "spell_count_mismatch_before_cast";
-    } else if (!["exact", "high"].includes(recapturedConfidence)) {
+      validation.blockedReason = "fthof_prediction_stale";
+    } else if (recapturedConfidence !== "exact") {
       validation.ok = false;
       validation.blockedReason = "prediction_confidence_too_low_before_cast";
     } else if (!recapturedNext || expectedOutcome && safeString(recapturedNext.outcome, "") !== expectedOutcome || (recapturedNext.backfire === true) !== expectedBackfire) {
@@ -10038,7 +10394,9 @@
     const details = serializeFtHoFPrecastValidation(validation);
     const message = validation && validation.ok
       ? "FtHoF pre-cast validation matched recaptured prediction.next"
-      : "FtHoF pre-cast validation blocked before casting";
+      : validation && validation.blockedReason === "fthof_prediction_stale"
+        ? "FtHoF cast blocked because prediction state is stale"
+        : "FtHoF pre-cast validation blocked before casting";
     const payload = {
       action: "cast_spell",
       candidateId: `combo-step:${safeString(step && step.id, "unknown")}:preflight`,
@@ -10121,6 +10479,9 @@
     const currentStep = safeArray(activePlan && activePlan.steps).find((step) => step.status === "running") || null;
     const nextStep = safeArray(activePlan && activePlan.steps).find((step) => step.status === "pending") || null;
     const recoveryDebtPending = hasRecoveryDebt();
+    const activeBuffDiagnostics = buildActiveBuffDiagnostics(runtimeState.lastGameState);
+    const safeFtHoFReadiness = runtimeState.lastSafeFtHoFReadiness || buildSafeFtHoFReadinessFromSnapshot(buildPanelSnapshot(runtimeState.lastGameState, runtimeState.lastModelResult));
+    const fthofPredictionDiagnostics = buildFtHoFStatusDiagnostics(runtimeState.lastGameState, runtimeState.lastFtHoFCheck);
     return {
       phase: runtimeState.comboStateMachine.phase,
       armed: runtimeState.comboStateMachine.armed,
@@ -10139,8 +10500,88 @@
         reason: runtimeState.comboClickBurstReason
       },
       recoveryPending: recoveryDebtPending,
-      recoveryDebtPending
+      recoveryDebtPending,
+      activeBuffDiagnostics: {
+        rawActiveBuffNames: clonePlain(activeBuffDiagnostics.rawActiveBuffNames),
+        usefulCpsBuff: activeBuffDiagnostics.usefulCpsBuff,
+        usefulCpsBuffNames: clonePlain(activeBuffDiagnostics.usefulCpsBuffNames)
+      },
+      safeFtHoFReadiness: clonePlain(safeFtHoFReadiness),
+      safeFtHoFBlockedReason: safeFtHoFReadiness && safeFtHoFReadiness.ready ? null : safeFtHoFReadiness && safeFtHoFReadiness.reason || null,
+      predictedFtHoFOutcome: fthofPredictionDiagnostics.predictedFtHoFOutcome,
+      predictionConfidence: fthofPredictionDiagnostics.predictionConfidence,
+      predictionReason: fthofPredictionDiagnostics.predictionReason,
+      fthofPredictionDiagnostics
     };
+  }
+
+  function buildFtHoFStatusDiagnostics(gameState, prediction) {
+    const safePrediction = prediction || {};
+    const grimoire = safeObject(gameState && gameState.grimoireState);
+    const season = safeObject(gameState && gameState.seasonState);
+    const buffs = safeArray(gameState && gameState.buffState && gameState.buffState.buffs);
+    const activeBuffNames = safePrediction.activeBuffNames || buffs.map((buff) => safeString(buff && buff.name, "")).filter(Boolean);
+    const freshness = getFtHoFPredictionFreshness(safePrediction, gameState);
+    return {
+      predictedFtHoFOutcome: safePrediction.predictedFtHoFOutcome || safePrediction.next && safePrediction.next.outcome || null,
+      predictionConfidence: safeString(safePrediction.predictionConfidence || safePrediction.prediction && safePrediction.prediction.confidence, "unknown"),
+      predictionReason: safeString(safePrediction.predictionReason || safePrediction.prediction && safePrediction.prediction.reason, null),
+      seedUsedByPredictor: safePrediction.seed || null,
+      gameSeedAtCapture: gameState && gameState.environmentState && (gameState.environmentState.seed || gameState.environmentState.saveSeed) || null,
+      spellsCastTotalUsedByPredictor: safeNumber(safePrediction.spellsCastTotal != null ? safePrediction.spellsCastTotal : safePrediction.totalSpellCount, null),
+      currentRealSpellsCastTotalAtCapture: safeNumber(safePrediction.currentRealSpellsCastTotalAtCapture != null ? safePrediction.currentRealSpellsCastTotalAtCapture : grimoire.castHistory && grimoire.castHistory.totalSpellsCast, null),
+      liveSpellsCastTotalNow: getLiveFtHoFSpellCount(),
+      spellName: safeString(safePrediction.spellName || grimoire.fthofSpellName, null),
+      spellId: safeNumber(safePrediction.spellId != null ? safePrediction.spellId : grimoire.fthofSpellId, null),
+      magic: safeNumber(safePrediction.magic != null ? safePrediction.magic : safePrediction.currentMagic != null ? safePrediction.currentMagic : grimoire.currentMagic, null),
+      maxMagic: safeNumber(safePrediction.maxMagic != null ? safePrediction.maxMagic : grimoire.maxMagic, null),
+      spellCost: safeNumber(safePrediction.spellCost != null ? safePrediction.spellCost : safePrediction.fthofCost != null ? safePrediction.fthofCost : grimoire.spellCosts && grimoire.spellCosts.forceTheHandOfFate, null),
+      failChance: safeNumber(safePrediction.failChance != null ? safePrediction.failChance : grimoire.fthofFailChance, null),
+      season: safeString(safePrediction.currentSeason || season.currentSeason, null),
+      buildingsOwned: safeNumber(safePrediction.buildingsOwned != null ? safePrediction.buildingsOwned : grimoire.buildingsOwned, null),
+      buildingSpecialEligible: safeNumber(safePrediction.buildingsOwned != null ? safePrediction.buildingsOwned : grimoire.buildingsOwned, 0) >= 10,
+      wizardTowerCount: safeNumber(safePrediction.wizardTowerCount != null ? safePrediction.wizardTowerCount : grimoire.wizardTowerCount, null),
+      wizardTowerLevel: safeNumber(safePrediction.wizardTowerLevel != null ? safePrediction.wizardTowerLevel : grimoire.wizardTowerLevel, null),
+      activeBuffNames: clonePlain(activeBuffNames),
+      shimmerSummary: clonePlain(safePrediction.shimmerSummary || buildShimmerSummaryForDiagnostics(gameState)),
+      dragonState: clonePlain(safePrediction.dragonState || gameState && gameState.dragonState || {}),
+      randomTrace: clonePlain(safePrediction.randomTrace || safePrediction.prediction && safePrediction.prediction.randomTrace || []),
+      branchTrace: clonePlain(safePrediction.branchTrace || safePrediction.prediction && safePrediction.prediction.branchTrace || []),
+      captureTimestamp: safePrediction.captureTimestamp || gameState && gameState.environmentState && gameState.environmentState.currentTime || null,
+      predictionFresh: freshness.fresh,
+      staleReason: freshness.reason,
+      runtimeAlgorithmCheck: clonePlain(safePrediction.runtimeAlgorithmCheck || grimoire.fthofRuntimeCheck || null)
+    };
+  }
+
+  function getLiveFtHoFSpellCount() {
+    const Game = getReadyGame();
+    const minigame = Game && Game.Objects && Game.Objects["Wizard tower"] && Game.Objects["Wizard tower"].minigame;
+    if (!minigame) return null;
+    return safeNumber(minigame.spellsCastTotal, safeNumber(minigame.spellsCast, null));
+  }
+
+  function getFtHoFPredictionFreshness(prediction, gameState) {
+    if (!prediction || !gameState) return { fresh: false, reason: "missing_prediction_or_state" };
+    const grimoire = safeObject(gameState.grimoireState);
+    const environment = safeObject(gameState.environmentState);
+    const season = safeObject(gameState.seasonState);
+    const checks = [
+      ["seed", prediction.seed, environment.seed || environment.saveSeed],
+      ["spellsCastTotal", prediction.spellsCastTotal != null ? prediction.spellsCastTotal : prediction.totalSpellCount, grimoire.castHistory && grimoire.castHistory.totalSpellsCast],
+      ["magic", prediction.magic != null ? prediction.magic : prediction.currentMagic, grimoire.currentMagic],
+      ["maxMagic", prediction.maxMagic, grimoire.maxMagic],
+      ["spellCost", prediction.spellCost != null ? prediction.spellCost : prediction.fthofCost, grimoire.spellCosts && grimoire.spellCosts.forceTheHandOfFate],
+      ["failChance", prediction.failChance, grimoire.fthofFailChance],
+      ["season", prediction.currentSeason, season.currentSeason]
+    ];
+    const mismatch = checks.find(([field, predictedValue, stateValue]) => {
+      if (predictedValue === null || predictedValue === undefined || stateValue === null || stateValue === undefined) return true;
+      if (typeof predictedValue === "number" || typeof stateValue === "number") return Number(predictedValue) !== Number(stateValue);
+      return String(predictedValue) !== String(stateValue);
+    });
+    if (mismatch) return { fresh: false, reason: `stale_${mismatch[0]}` };
+    return { fresh: true, reason: "fresh" };
   }
 
   function startAutoLoop() {
@@ -10163,7 +10604,7 @@
     runtimeState.actionInFlight = true;
     try {
       const result = await runOnce({ source: "auto_loop" });
-      runtimeState.recentActionTimes.push(Date.now());
+      if (!result || !result.executionResult || result.executionResult.skipped !== true) runtimeState.recentActionTimes.push(Date.now());
       if (isAutoActionFailure(result && result.executionResult)) runtimeState.consecutiveExecutorErrors += 1;
       else runtimeState.consecutiveExecutorErrors = 0;
       const maxFailures = Math.max(1, safeNumber(runtimeConfig.maxConsecutiveActionFailures, 3));
@@ -10183,6 +10624,7 @@
 
   function isAutoActionFailure(executionResult) {
     if (!executionResult) return false;
+    if (executionResult.skipped === true) return false;
     if (WAIT_ACTIONS.has(executionResult.action)) return false;
     if (executionResult.dryRun && executionResult.ok) return false;
     if (executionResult.error) return true;
@@ -10473,6 +10915,430 @@
     return runtimeState.lastOpenResult;
   }
 
+  function applySafeMode() {
+    if (runtimeState.autoTimerId) {
+      root.clearInterval(runtimeState.autoTimerId);
+      runtimeState.autoTimerId = null;
+    }
+    runtimeConfig.dryRun = true;
+    runtimeConfig.autoEnabled = false;
+    runtimeConfig.autoSpellEnabled = false;
+    runtimeConfig.comboAutomationEnabled = false;
+    runtimeConfig.comboAutoExecuteEnabled = false;
+    runtimeConfig.allowFtHoFCast = false;
+    runtimeConfig.allowFtHoFDualCast = false;
+    runtimeConfig.allowWizardTowerSellForDualCast = false;
+    runtimeConfig.allowGodzamokSell = false;
+    runtimeConfig.allowComboBuildingQuantityActions = false;
+    runtimeConfig.allowHighFrequencyClickBurst = false;
+    runtimeConfig.allowBulkBuildingBuyExecution = false;
+    runtimeConfig.allowSugarLumpSpend = false;
+    runtimeConfig.allowAscension = false;
+    runtimeState.autoRunning = false;
+    runtimeState.actionInFlight = false;
+    runtimeState.status = "stopped";
+    stopHighFrequencyClickBurst("safe_mode");
+    RuntimeLogger.warn("safe_mode", { message: "Safe Mode enabled: dryRun=true and risky runtime flags disabled" });
+    renderPanel();
+    return { ok: true, dryRun: runtimeConfig.dryRun, message: "Safe Mode enabled" };
+  }
+
+  function setupFtHoFOnlyMode() {
+    runtimeConfig.dryRun = true;
+    runtimeConfig.comboAutomationEnabled = true;
+    runtimeConfig.comboPlanningEnabled = true;
+    runtimeConfig.comboManualArmRequired = true;
+    runtimeConfig.comboAutoExecuteEnabled = false;
+    runtimeConfig.autoSpellEnabled = true;
+    runtimeConfig.allowFtHoFCast = true;
+    runtimeConfig.allowFtHoFDualCast = false;
+    runtimeConfig.allowWizardTowerSellForDualCast = false;
+    runtimeConfig.allowGodzamokSell = false;
+    runtimeConfig.allowComboBuildingQuantityActions = false;
+    runtimeConfig.allowHighFrequencyClickBurst = false;
+    runtimeConfig.comboAllowPartialRecovery = false;
+    runtimeConfig.goldenCookieHoldDuringComboSetup = true;
+    runtimeConfig.goldenCookieAllowWrathDuringCombo = false;
+    runtimeConfig.allowWrathCookieClick = false;
+    RuntimeLogger.info("safe_fthof", { message: "FtHoF-only mode configured; dryRun remains true until explicitly toggled off" });
+    renderPanel();
+    return { ok: true, dryRun: runtimeConfig.dryRun, allowFtHoFCast: runtimeConfig.allowFtHoFCast };
+  }
+
+  function checkFtHoFForPanel() {
+    const gameState = captureGameStateV2();
+    const result = buildFtHoFDebugPrediction(gameState);
+    runtimeState.lastFtHoFCheck = result;
+    runtimeState.lastSafeFtHoFReadiness = buildSafeFtHoFReadiness(gameState, result, runtimeState.comboStateMachine.activePlan);
+    RuntimeLogger.info("safe_fthof", buildFtHoFCheckLogPayload(result, gameState));
+    renderPanel(gameState, runtimeState.lastModelResult);
+    return result;
+  }
+
+  function buildFtHoFCheckLogPayload(result, gameState) {
+    const confidence = safeString(result && (result.predictionConfidence || result.prediction && result.prediction.confidence), "unknown");
+    return {
+      message: result && result.ok ? "FtHoF prediction refreshed" : "FtHoF prediction blocked",
+      blockedReason: result && result.blockedReason || null,
+      seed: result && result.seed || null,
+      spellsCastTotal: result && result.spellsCastTotal,
+      predictedNextOutcome: result && result.next && result.next.outcome || null,
+      predictedSecondOutcome: result && result.second && result.second.outcome || null,
+      confidence,
+      reason: result && (result.predictionReason || result.prediction && result.prediction.reason) || null,
+      keyContextFlags: {
+        season: result && result.currentSeason || null,
+        magic: result && result.currentMagic,
+        maxMagic: result && result.maxMagic,
+        spellCost: result && result.spellCost,
+        failChance: result && result.failChance,
+        buildingsOwned: result && result.buildingsOwned,
+        buildingSpecialEligible: safeNumber(result && result.buildingsOwned, 0) >= 10,
+        activeBuffNames: clonePlain(result && result.activeBuffNames || []),
+        shimmers: clonePlain(result && result.shimmerSummary || buildShimmerSummaryForDiagnostics(gameState)),
+        runtimeAlgorithmVerified: Boolean(result && result.runtimeAlgorithmCheck && result.runtimeAlgorithmCheck.verified)
+      },
+      branchTrace: clonePlain(result && result.branchTrace || []),
+      result
+    };
+  }
+
+  function checkBuffsForPanel() {
+    const gameState = captureGameStateV2();
+    const diagnostics = buildActiveBuffDiagnostics(gameState);
+    const result = {
+      ok: true,
+      usefulCpsBuffActive: diagnostics.usefulCpsBuff,
+      usefulCpsBuff: diagnostics.usefulCpsBuff,
+      usefulCpsBuffNames: diagnostics.usefulCpsBuffNames,
+      rawActiveBuffNames: diagnostics.rawActiveBuffNames,
+      usefulBuffs: diagnostics.usefulCpsBuffNames,
+      buffs: diagnostics.rawActiveBuffs.map((buff) => ({
+        name: safeString(buff && buff.name, "unknown"),
+        remainingTime: safeNumber(buff && buff.remainingTime, null),
+        type: safeString(buff && buff.type, null)
+      }))
+    };
+    runtimeState.lastBuffCheck = result;
+    runtimeState.lastSafeFtHoFReadiness = buildSafeFtHoFReadiness(gameState, runtimeState.lastFtHoFCheck, runtimeState.comboStateMachine.activePlan);
+    logUsefulCpsBuffDiagnostics("check_buffs", diagnostics);
+    renderPanel(gameState, runtimeState.lastModelResult);
+    return result;
+  }
+
+  async function clickGoldenCookiesOnceAndRefresh() {
+    const Game = getReadyGame();
+    if (!Game) return recordPanelBlocked("golden_cookie_channel", "game_not_ready", "Game is not ready");
+    pruneGoldenCookieClickTimes();
+    const policyGameState = captureGameStateV2();
+    const shimmers = findClickableShimmersForGoldenChannel(Game, runtimeConfig, policyGameState, runtimeState.lastModelResult);
+    let clicked = 0;
+    let lastResult = null;
+    for (const shimmerEntry of shimmers) {
+      const type = mapShimmerType(shimmerEntry && shimmerEntry.shimmer && shimmerEntry.shimmer.type);
+      if (type === "wrath_cookie" && runtimeConfig.allowWrathCookieClick !== true && runtimeConfig.goldenCookieAllowWrathDuringCombo !== true) continue;
+      const gameState = captureGameStateV2();
+      const candidate = buildShimmerCandidateForGoldenChannel(shimmerEntry.shimmer, shimmerEntry.index);
+      lastResult = await ActionExecutor.execute(candidate, gameState, null, Object.assign({}, runtimeConfig, { __runtimeSource: "golden_cookie_channel" }));
+      if (lastResult && lastResult.ok) clicked += 1;
+      if (lastResult && lastResult.ok && runtimeConfig.dryRun === false) runtimeState.goldenCookieRecentClicks.push(Date.now());
+    }
+    const refreshed = captureGameStateV2();
+    const result = { ok: true, clicked, considered: shimmers.length, lastResult };
+    RuntimeLogger.info("golden_cookie_channel", { message: "Click GC + Refresh completed", result });
+    renderPanel(refreshed, runtimeState.lastModelResult);
+    return result;
+  }
+
+  function planSafeFtHoF() {
+    const gameState = captureGameStateV2();
+    const prediction = buildFtHoFDebugPrediction(gameState);
+    runtimeState.lastFtHoFCheck = prediction;
+    const readiness = buildSafeFtHoFReadiness(gameState, prediction, null);
+    runtimeState.lastSafeFtHoFReadiness = readiness;
+    if (!readiness.ready) {
+      setComboPhase("OBSERVING", { armed: false, activePlan: null, abortReason: readiness.reason });
+      RuntimeLogger.warn("safe_fthof", { message: "Safe FtHoF plan blocked", blockedReason: readiness.reason, result: readiness });
+      return { ok: false, blockedReason: readiness.reason, readiness };
+    }
+    const grimoire = safeObject(gameState && gameState.grimoireState);
+    const next = prediction.next || {};
+    const confidence = safeString(next.confidence || prediction.prediction && prediction.prediction.confidence, "unknown");
+    const target = {
+      spellKey: "forceTheHandOfFate",
+      spellGameKey: "hand of fate",
+      spellDisplayName: "Force the Hand of Fate",
+      predictedOutcome: safeString(next.outcome, null),
+      predictedBackfire: next.backfire === true,
+      predictionConfidence: confidence,
+      magicCost: safeNumber(grimoire.spellCosts && grimoire.spellCosts.forceTheHandOfFate, null),
+      clickSpawnedShimmerAfterCast: true,
+      shimmerTimeoutMs: runtimeConfig.comboDecisionIntervalMs * 8
+    };
+    const castStep = buildComboStep("safe-fthof", "CASTING_FTHOF", "cast_spell", target, true, null);
+    applyFtHoFStepExpectations(castStep, {
+      expectedSpellCountBeforeCast: safeNumber(prediction.totalSpellCount, null),
+      expectedOutcome: target.predictedOutcome,
+      expectedBackfire: target.predictedBackfire === true,
+      expectedPredictionConfidence: confidence,
+      plannedPredictionOffset: 0
+    });
+    const plan = {
+      id: `safe-fthof-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
+      createdAt: nowSeconds(),
+      comboScore: 0,
+      comboTier: "safe_fthof",
+      activeBuffSnapshot: {
+        signature: captureActiveBuffSignature(),
+        buffs: clonePlain(readiness.usefulBuffs || [])
+      },
+      steps: [
+        castStep,
+        buildComboStep("click-safe-fthof-shimmer", "CLICKING_FTHOF_SHIMMER", "click_fthof_shimmer", { afterStepId: "safe-fthof" }, true, null)
+      ],
+      recoveryPlan: {},
+      reason: "safe_fthof_only",
+      abortReason: null
+    };
+    const validation = validateSafeFtHoFOnlyPlan(plan, gameState, { requireUsefulBuff: true, requirePrediction: true });
+    if (!validation.ok) {
+      setComboPhase("OBSERVING", { armed: false, activePlan: null, abortReason: validation.blockedReason });
+      RuntimeLogger.warn("safe_fthof", { message: "Safe FtHoF plan validation blocked", blockedReason: validation.blockedReason, result: validation });
+      return validation;
+    }
+    setComboPhase("READY_TO_ARM", { armed: false, activePlan: plan, abortReason: null });
+    runtimeState.lastSafeFtHoFReadiness = buildSafeFtHoFReadiness(gameState, prediction, plan);
+    RuntimeLogger.info("safe_fthof", { message: "Safe FtHoF-only plan created", result: { planId: plan.id } });
+    return { ok: true, plan, readiness: runtimeState.lastSafeFtHoFReadiness };
+  }
+
+  function armSafeFtHoF() {
+    let plan = runtimeState.comboStateMachine.activePlan;
+    if (!isSafeFtHoFOnlyPlanShape(plan)) {
+      const planned = planSafeFtHoF();
+      if (!planned || planned.ok !== true) return planned;
+      plan = planned.plan;
+    }
+    const gameState = captureGameStateV2();
+    const validation = validateSafeFtHoFOnlyPlan(plan, gameState, { requireUsefulBuff: true, requirePrediction: true });
+    runtimeState.lastSafeFtHoFReadiness = buildSafeFtHoFReadiness(gameState, runtimeState.lastFtHoFCheck, plan);
+    if (!validation.ok) {
+      setComboPhase("OBSERVING", { armed: false, activePlan: plan, abortReason: validation.blockedReason });
+      RuntimeLogger.warn("safe_fthof", { message: "Safe FtHoF arm blocked", blockedReason: validation.blockedReason, result: validation });
+      return validation;
+    }
+    setComboPhase("ARMED", { armed: true, activePlan: plan, abortReason: null });
+    RuntimeLogger.info("safe_fthof", { message: "Safe FtHoF-only plan armed", result: { planId: plan.id } });
+    return { ok: true, status: getComboStatus() };
+  }
+
+  async function castArmedSafeFtHoF() {
+    const plan = runtimeState.comboStateMachine.activePlan;
+    if (runtimeState.comboStateMachine.armed !== true || !plan) {
+      return recordPanelBlocked("safe_fthof", "no_armed_safe_fthof_plan", "Cast Armed FtHoF requires an armed safe FtHoF plan");
+    }
+    const recapturedGameState = captureGameStateV2();
+    const validation = validateSafeFtHoFOnlyPlan(plan, recapturedGameState, { requireUsefulBuff: true, requirePrediction: true });
+    runtimeState.lastSafeFtHoFReadiness = buildSafeFtHoFReadiness(recapturedGameState, runtimeState.lastFtHoFCheck, plan);
+    if (!validation.ok) return recordPanelBlocked("safe_fthof", validation.blockedReason, "Cast Armed FtHoF blocked", validation);
+    const castStep = safeArray(plan.steps).find((step) => step && step.action === "cast_spell");
+    const preflight = validateFtHoFStepBeforeCast(castStep);
+    if (!preflight.ok) {
+      recordFtHoFPrecastValidation(castStep, preflight);
+      return recordPanelBlocked("safe_fthof", preflight.blockedReason, "Cast Armed FtHoF prediction revalidation blocked", serializeFtHoFPrecastValidation(preflight));
+    }
+    const wizardTowerCountBefore = getWizardTowerCount(recapturedGameState);
+    const previousComboAutoExecute = runtimeConfig.comboAutoExecuteEnabled;
+    runtimeConfig.comboAutoExecuteEnabled = true;
+    let result;
+    try {
+      result = await executeArmedComboPlan(runtimeState.lastModelResult, recapturedGameState, plan);
+    } finally {
+      runtimeConfig.comboAutoExecuteEnabled = previousComboAutoExecute;
+    }
+    const afterGameState = captureGameStateV2();
+    const wizardTowerCountAfter = getWizardTowerCount(afterGameState);
+    if (wizardTowerCountBefore !== null && wizardTowerCountAfter !== null && wizardTowerCountAfter !== wizardTowerCountBefore) {
+      RuntimeLogger.error("safe_fthof", { message: "Wizard Tower count changed during safe FtHoF cast", blockedReason: "wizard_tower_count_changed", result: { before: wizardTowerCountBefore, after: wizardTowerCountAfter } });
+      result = Object.assign({}, result || {}, { ok: false, blockedReason: "wizard_tower_count_changed" });
+    }
+    RuntimeLogger.info("safe_fthof", { message: "Cast Armed FtHoF completed", result });
+    renderPanel(afterGameState, runtimeState.lastModelResult);
+    return result;
+  }
+
+  function validateSafeFtHoFOnlyPlan(plan, gameState, options) {
+    const opts = options || {};
+    if (!plan || !safeArray(plan.steps).length) return { ok: false, blockedReason: "no_armed_safe_fthof_plan" };
+    if (hasRecoveryWork(plan.recoveryPlan)) return { ok: false, blockedReason: "recovery_plan_not_allowed", planId: plan.id };
+    const steps = safeArray(plan.steps);
+    const forbidden = steps.find((step) => ["sell_wizard_towers_for_dualcast", "sell_buildings_for_godzamok", "high_frequency_click_burst", "combo_recovery", "buy_building", "buy_upgrade"].includes(step && step.action));
+    if (forbidden) {
+      const blockedByAction = {
+        sell_wizard_towers_for_dualcast: "wizard_tower_sell_not_allowed",
+        sell_buildings_for_godzamok: "godzamok_sell_not_allowed",
+        high_frequency_click_burst: "click_burst_not_allowed",
+        combo_recovery: "recovery_step_not_allowed",
+        buy_building: "building_buy_not_allowed",
+        buy_upgrade: "upgrade_buy_not_allowed"
+      };
+      return { ok: false, blockedReason: blockedByAction[forbidden.action] || "unsafe_step_not_allowed", step: clonePlain(forbidden) };
+    }
+    const invalid = steps.find((step) => step && step.action !== "cast_spell" && step.action !== "click_fthof_shimmer");
+    if (invalid) return { ok: false, blockedReason: "unsafe_step_not_allowed", step: clonePlain(invalid) };
+    const castSteps = steps.filter((step) => step && step.action === "cast_spell");
+    if (castSteps.length !== 1) return { ok: false, blockedReason: "safe_fthof_requires_single_cast_step", castStepCount: castSteps.length };
+    const target = castSteps[0].target || {};
+    const spellKey = safeString(target.spellKey || target.spellGameKey || target.spellDisplayName, "");
+    if (!/forceTheHandOfFate|hand of fate|Force the Hand of Fate/i.test(spellKey)) return { ok: false, blockedReason: "only_fthof_cast_allowed" };
+    if (opts.requireUsefulBuff !== false && !hasUsefulCpsBuff(gameState && gameState.buffState && gameState.buffState.buffs)) {
+      return { ok: false, blockedReason: "useful_cps_buff_required" };
+    }
+    const grimoire = safeObject(gameState && gameState.grimoireState);
+    const cost = safeNumber(target.magicCost != null ? target.magicCost : grimoire.spellCosts && grimoire.spellCosts.forceTheHandOfFate, null);
+    if (cost != null && safeNumber(grimoire.currentMagic, 0) < cost) return { ok: false, blockedReason: "insufficient_magic" };
+    if (opts.requirePrediction !== false) {
+      const prediction = buildFtHoFDebugPrediction(gameState);
+      runtimeState.lastFtHoFCheck = prediction;
+      const next = prediction && prediction.next || {};
+      const confidence = safeString(next.confidence || prediction && prediction.prediction && prediction.prediction.confidence, "unknown");
+      if (!prediction || prediction.ok !== true) return { ok: false, blockedReason: prediction && prediction.blockedReason || "fthof_prediction_unavailable" };
+      const freshness = getFtHoFPredictionFreshness(prediction, gameState);
+      if (!freshness.fresh) return { ok: false, blockedReason: "fthof_prediction_stale", staleReason: freshness.reason };
+      if (confidence !== "exact") return { ok: false, blockedReason: "prediction_confidence_too_low_before_cast" };
+      if (next.backfire === true) return { ok: false, blockedReason: "spell_backfire_blocked" };
+      if (!isClickFrenzyOutcome(next.outcome)) return { ok: false, blockedReason: "next_fthof_not_click_frenzy", outcome: next.outcome };
+      const expectedOutcome = safeString(castSteps[0].expectedOutcome || target.expectedOutcome || target.predictedOutcome, null);
+      if (expectedOutcome && safeString(next.outcome, "") !== expectedOutcome) return { ok: false, blockedReason: "prediction_mismatch_before_cast" };
+    }
+    return { ok: true, planId: plan.id };
+  }
+
+  function isSafeFtHoFOnlyPlanShape(plan) {
+    if (!plan || !safeArray(plan.steps).length) return false;
+    return validateSafeFtHoFOnlyPlan(plan, runtimeState.lastGameState || {}, { requireUsefulBuff: false, requirePrediction: false }).ok === true;
+  }
+
+  function buildSafeFtHoFReadiness(gameState, prediction, plan) {
+    const grimoire = safeObject(gameState && gameState.grimoireState);
+    const buffDiagnostics = buildActiveBuffDiagnostics(gameState);
+    const pred = prediction && prediction.next ? prediction : runtimeState.lastFtHoFCheck || {};
+    const next = pred && pred.next || {};
+    const confidence = safeString(next.confidence || pred && pred.prediction && pred.prediction.confidence, "unknown");
+    const cost = safeNumber(grimoire.spellCosts && grimoire.spellCosts.forceTheHandOfFate, null);
+    const magicEnough = cost == null ? false : safeNumber(grimoire.currentMagic, 0) >= cost;
+    const nextFtHoFAvailable = pred && pred.ok === true && Boolean(next && next.outcome);
+    const predictionExact = confidence === "exact";
+    const predictionFreshness = getFtHoFPredictionFreshness(pred, gameState);
+    const predictionFresh = predictionFreshness.fresh;
+    const nextClickFrenzyExact = nextFtHoFAvailable && next.backfire !== true && predictionExact && predictionFresh && isClickFrenzyOutcome(next.outcome);
+    const usefulCpsBuff = buffDiagnostics.usefulCpsBuff;
+    const planClean = plan ? validateSafeFtHoFOnlyPlan(plan, gameState || {}, { requireUsefulBuff: false, requirePrediction: false }).ok === true : true;
+    const reasons = [];
+    if (!usefulCpsBuff) reasons.push("useful_cps_buff_required");
+    if (!nextFtHoFAvailable) reasons.push("next_fthof_unavailable");
+    if (!predictionExact) reasons.push("prediction_confidence_not_exact");
+    if (!predictionFresh) reasons.push("fthof_prediction_stale");
+    if (nextFtHoFAvailable && !isClickFrenzyOutcome(next.outcome)) reasons.push("next_fthof_not_click_frenzy");
+    if (next.backfire === true) reasons.push("spell_backfire_blocked");
+    if (!magicEnough) reasons.push("insufficient_magic");
+    if (!planClean) reasons.push("plan_not_clean");
+    const readiness = {
+      ready: usefulCpsBuff && nextFtHoFAvailable && magicEnough && planClean && nextClickFrenzyExact,
+      reason: reasons.join(", ") || "ready",
+      usefulCpsBuff,
+      rawActiveBuffNames: buffDiagnostics.rawActiveBuffNames,
+      usefulCpsBuffNames: buffDiagnostics.usefulCpsBuffNames,
+      nextFtHoFAvailable,
+      nextFtHoFValuable: nextClickFrenzyExact,
+      nextFtHoFClickFrenzyExact: nextClickFrenzyExact,
+      predictionExact,
+      predictionFresh,
+      predictionFreshnessReason: predictionFreshness.reason,
+      magicEnough,
+      planClean,
+      usefulBuffs: buffDiagnostics.usefulCpsBuffNames,
+      nextOutcome: safeString(next.outcome, "unknown"),
+      confidence,
+      backfire: next.backfire === true
+    };
+    logUsefulCpsBuffDiagnostics("safe_fthof_readiness", buffDiagnostics);
+    return readiness;
+  }
+
+  function recordPanelBlocked(phase, blockedReason, message, result) {
+    const output = { ok: false, blockedReason: blockedReason || "blocked", message: message || "Blocked", result: result || null };
+    RuntimeLogger.warn(phase || "panel", output);
+    runtimeState.lastPanelActionResult = clonePlain(output);
+    renderPanel();
+    return output;
+  }
+
+  function isUsefulCpsBuff(buff) {
+    return classifyUsefulCpsBuff(buff).useful === true;
+  }
+
+  function classifyUsefulCpsBuff(buff) {
+    const rawName = safeString(buff && buff.name, "");
+    const name = normalizeBuffName(rawName);
+    const remaining = safeNumber(buff && (buff.remainingTime != null ? buff.remainingTime : buff.time), 1);
+    if (remaining === 0 || !name) return { useful: false, name: rawName, normalizedName: name, reason: "inactive_or_missing" };
+    if (/^(click frenzy|dragonflight)$/.test(name)) return { useful: false, name: rawName, normalizedName: name, reason: "click_buff_not_cps" };
+    if (/^(lucky|cookie storm|cookie chain|blab|ruin|clot|cursed finger)$/.test(name)) return { useful: false, name: rawName, normalizedName: name, reason: "not_cps_setup_buff" };
+    if (/^(frenzy|elder frenzy|dragon harvest)$/.test(name)) return { useful: true, name: rawName, normalizedName: name, reason: "named_cps_buff" };
+    if (BUILDING_SPECIAL_BUFF_NAMES.has(name)) return { useful: true, name: rawName, normalizedName: name, reason: "building_special" };
+    if (/\bbuilding special\b/.test(name)) return { useful: true, name: rawName, normalizedName: name, reason: "building_special" };
+    return { useful: false, name: rawName, normalizedName: name, reason: "unmatched" };
+  }
+
+  function hasUsefulCpsBuff(buffs) {
+    return buildActiveBuffDiagnostics({ buffState: { buffs } }).usefulCpsBuff;
+  }
+
+  function normalizeBuffName(name) {
+    return safeString(name, "").trim().replace(/\s+/g, " ").toLowerCase();
+  }
+
+  function buildActiveBuffDiagnostics(gameState) {
+    const rawActiveBuffs = safeArray(gameState && gameState.buffState && gameState.buffState.buffs)
+      .filter((buff) => safeNumber(buff && (buff.remainingTime != null ? buff.remainingTime : buff.time), 1) !== 0);
+    const matches = rawActiveBuffs
+      .map((buff) => classifyUsefulCpsBuff(buff))
+      .filter((classification) => classification.useful === true);
+    return {
+      rawActiveBuffs,
+      rawActiveBuffNames: rawActiveBuffs.map((buff) => safeString(buff && buff.name, "unknown")),
+      usefulCpsBuff: matches.length > 0,
+      usefulCpsBuffNames: matches.map((match) => safeString(match.name, "unknown")),
+      usefulCpsBuffMatches: matches
+    };
+  }
+
+  function logUsefulCpsBuffDiagnostics(phase, diagnostics) {
+    RuntimeLogger.info(phase || "safe_fthof", {
+      message: "Useful CpS buff diagnostics",
+      result: {
+        rawActiveBuffNames: clonePlain(diagnostics && diagnostics.rawActiveBuffNames || []),
+        usefulCpsBuffNames: clonePlain(diagnostics && diagnostics.usefulCpsBuffNames || []),
+        usefulCpsBuff: diagnostics && diagnostics.usefulCpsBuff === true
+      }
+    });
+  }
+
+  function isValuableFtHoFOutcome(outcome) {
+    return /click frenzy|elder frenzy|dragonflight/i.test(safeString(outcome, ""));
+  }
+
+  function isClickFrenzyOutcome(outcome) {
+    return /^click frenzy$/i.test(safeString(outcome, "").trim());
+  }
+
+  function getWizardTowerCount(gameState) {
+    if (gameState && gameState.grimoireState && gameState.grimoireState.wizardTowerCount != null) return safeNumber(gameState.grimoireState.wizardTowerCount, null);
+    const Game = getGame();
+    return safeNumber(Game && Game.Objects && Game.Objects["Wizard tower"] && Game.Objects["Wizard tower"].amount, null);
+  }
+
   function ensurePanel() {
     const documentRef = root.document;
     if (!documentRef || !documentRef.body) return null;
@@ -10484,144 +11350,35 @@
     const panel = documentRef.createElement("div");
     panel.id = PANEL_ID;
     panel.style.position = "fixed";
-    panel.style.top = "12px";
-    panel.style.right = "12px";
-    panel.style.width = "390px";
-    panel.style.maxHeight = "80vh";
-    panel.style.overflow = "auto";
     panel.style.zIndex = "2147483647";
-    panel.style.background = "rgba(18, 18, 18, 0.94)";
-    panel.style.color = "#f5f5f5";
-    panel.style.fontFamily = "monospace";
-    panel.style.fontSize = "12px";
-    panel.style.border = "1px solid #777";
-    panel.style.borderRadius = "8px";
-    panel.style.padding = "10px";
-    panel.appendChild(makeTextNode("Cookie Clicker V2 Optimizer", "title"));
-    const rows = documentRef.createElement("div");
-    rows.setAttribute("data-role", "rows");
-    panel.appendChild(rows);
-    ["runtime status", "dryRun", "auto", "golden channel", "last capture", "cookies / bank", "baseCps", "liveCps", "bestCandidate id", "bestCandidate action", "bestCandidate score", "bestCandidate blockedReason", "combo phase", "combo armed", "combo score", "combo tier", "active plan id", "current combo step", "next combo step", "next FtHoF prediction", "second FtHoF prediction", "dual-cast possible", "Wizard Tower sale count", "Godzamok sell total", "click burst plan", "recovery pending", "last combo abort", "combo candidates", "top combo candidate", "FtHoF blocked", "Godzamok blocked", "decision audit", "top candidates", "why selected", "model warnings", "capture warnings", "action ledger", "capture calibration", "last executor result", "recent logs"].forEach((label) => {
-      rows.appendChild(makeRow(label));
-    });
-    const buttons = documentRef.createElement("div");
-    buttons.style.display = "grid";
-    buttons.style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
-    buttons.style.gap = "6px";
-    buttons.style.marginTop = "8px";
-    [
-      ["Capture", () => captureAndRender()],
-      ["Run Model", () => runModelOnly()],
-      ["Run Once", () => runOnce({ source: "manual_run_once" })],
-      ["Toggle Auto", () => runtimeConfig.autoEnabled ? stop() : startAutoLoop()],
-      ["Dry Run On/Off", () => { runtimeConfig.dryRun = !runtimeConfig.dryRun; renderPanel(); }],
-      ["Open Target", () => openTarget()],
-      ["Toggle GC", () => toggleGoldenCookieChannel()],
-      ["Calibrate", () => runCaptureCalibration()],
-      ["Plan Combo", () => runComboPlannerOnce()],
-      ["Arm Combo", () => armCombo()],
-      ["Disarm Combo", () => disarmCombo()],
-      ["Abort Combo", () => abortCombo("panel abort")],
-      ["Stop", () => stop()]
-    ].forEach(([label, handler]) => {
-      const button = documentRef.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.style.padding = "5px";
-      button.style.background = "#30343a";
-      button.style.color = "#fff";
-      button.style.border = "1px solid #777";
-      button.style.borderRadius = "6px";
-      button.style.cursor = "pointer";
-      button.addEventListener("click", handler);
-      buttons.appendChild(button);
-    });
-    panel.appendChild(buttons);
     documentRef.body.appendChild(panel);
     runtimeState.panel = panel;
-    renderPanel();
-    return panel;
-  }
-
-  function makeTextNode(text, role) {
-    const node = root.document.createElement("div");
-    node.textContent = text;
-    if (role) node.setAttribute("data-role", role);
-    if (role === "title") {
-      node.style.fontWeight = "700";
-      node.style.marginBottom = "8px";
+    if (!runtimeState.panelResizeBound && root.addEventListener) {
+      root.addEventListener("resize", () => clampPanelPosition(panel));
+      runtimeState.panelResizeBound = true;
     }
-    return node;
-  }
-
-  function makeRow(label) {
-    const row = root.document.createElement("div");
-    row.style.margin = "3px 0";
-    const name = root.document.createElement("span");
-    name.textContent = `${label}: `;
-    name.style.color = "#d6d6d6";
-    const value = root.document.createElement("span");
-    value.setAttribute("data-field", label);
-    value.textContent = "";
-    row.appendChild(name);
-    row.appendChild(value);
-    return row;
+    return panel;
   }
 
   function renderPanel(gameState, modelResult) {
     const panel = runtimeState.panel || ensurePanel();
-    if (!panel || typeof panel.querySelector !== "function") return;
+    if (!panel) return;
     const state = gameState || runtimeState.lastGameState;
     const model = modelResult || runtimeState.lastModelResult;
-    const economy = state && state.economyState ? state.economyState : {};
-    const bestCandidate = model && model.bestCandidate ? model.bestCandidate : null;
-    const combo = model && model.comboOrchestrationState ? model.comboOrchestrationState : runtimeState.lastComboOrchestrationState || {};
-    const activePlan = runtimeState.comboStateMachine.activePlan;
-    const currentStep = safeArray(activePlan && activePlan.steps).find((step) => step.status === "running");
-    const nextStep = safeArray(activePlan && activePlan.steps).find((step) => step.status === "pending");
-    const activePlanType = classifyActiveComboPlan(activePlan);
-    const noExecutableComboPlan = activePlanType === "no_active_plan" || activePlanType === "observe_only_plan";
-    setPanelField(panel, "runtime status", runtimeState.status);
-    setPanelField(panel, "dryRun", String(runtimeConfig.dryRun));
-    setPanelField(panel, "auto", String(runtimeConfig.autoEnabled));
-    setPanelField(panel, "golden channel", formatGoldenChannelStatus());
-    setPanelField(panel, "last capture", runtimeState.lastCaptureTime ? new Date(runtimeState.lastCaptureTime * 1000).toISOString() : "none");
-    setPanelField(panel, "cookies / bank", `${formatNumber(economy.cookies)} / ${formatNumber(economy.bank)}`);
-    setPanelField(panel, "baseCps", formatNumber(economy.baseCps));
-    setPanelField(panel, "liveCps", formatNumber(economy.liveCps));
-    setPanelField(panel, "bestCandidate id", bestCandidate ? safeString(bestCandidate.id, "none") : "none");
-    setPanelField(panel, "bestCandidate action", bestCandidate ? safeString(bestCandidate.action, "none") : "none");
-    setPanelField(panel, "bestCandidate score", bestCandidate ? formatNumber(bestCandidate.score) : "none");
-    setPanelField(panel, "bestCandidate blockedReason", bestCandidate ? safeString(bestCandidate.blockedReason, "none") : "none");
-    setPanelField(panel, "combo phase", runtimeState.comboStateMachine.phase);
-    setPanelField(panel, "combo armed", runtimeState.comboStateMachine.armed ? "yes" : "no");
-    setPanelField(panel, "combo score", formatNumber(combo.comboScore));
-    setPanelField(panel, "combo tier", safeString(combo.comboTier, "none"));
-    setPanelField(panel, "active plan id", noExecutableComboPlan && !hasRecoveryDebt() ? "No executable combo plan" : activePlan ? safeString(activePlan.id, "none") : "none");
-    setPanelField(panel, "active plan type", activePlanType);
-    setPanelField(panel, "current combo step", currentStep ? `${currentStep.phase}:${currentStep.id}` : "none");
-    setPanelField(panel, "next combo step", nextStep ? `${nextStep.phase}:${nextStep.id}` : "none");
-    setPanelField(panel, "next FtHoF prediction", formatFtHoFPanel(combo, "next"));
-    setPanelField(panel, "second FtHoF prediction", formatFtHoFPanel(combo, "second"));
-    setPanelField(panel, "dual-cast possible", combo.towerDualCastPlan ? String(combo.towerDualCastPlan.possible === true) : "none");
-    setPanelField(panel, "Wizard Tower sale count", combo.towerDualCastPlan ? formatNumber(combo.towerDualCastPlan.wizardTowersToSell) : "none");
-    setPanelField(panel, "Godzamok sell total", combo.godzamokPlan ? formatNumber(combo.godzamokPlan.totalBuildingsToSell) : "none");
-    setPanelField(panel, "click burst plan", combo.highFrequencyClickPlan ? compactJson(combo.highFrequencyClickPlan) : "none");
-    setPanelField(panel, "recovery pending", String(hasRecoveryDebt()));
-    setPanelField(panel, "last combo abort", safeString(runtimeState.comboStateMachine.abortReason || combo.abortReason, "none"));
-    setPanelField(panel, "combo candidates", formatComboCandidateCount(runtimeState.lastDecisionAudit));
-    setPanelField(panel, "top combo candidate", formatTopComboCandidate(runtimeState.lastDecisionAudit));
-    setPanelField(panel, "FtHoF blocked", formatComboBlocked(runtimeState.lastDecisionAudit, "cast_spell"));
-    setPanelField(panel, "Godzamok blocked", formatComboBlocked(runtimeState.lastDecisionAudit, "sell_buildings_for_godzamok"));
-    setPanelField(panel, "decision audit", formatDecisionAuditSummary(runtimeState.lastDecisionAudit));
-    setPanelField(panel, "top candidates", formatAuditTopCandidates(runtimeState.lastDecisionAudit));
-    setPanelField(panel, "why selected", formatWhySelected(model, bestCandidate));
-    setPanelField(panel, "model warnings", formatList(model && model.diagnostics && model.diagnostics.modelWarnings));
-    setPanelField(panel, "capture warnings", formatList(state && state.environmentState && state.environmentState.captureWarnings));
-    setPanelField(panel, "action ledger", formatActionLedgerPanel());
-    setPanelField(panel, "capture calibration", formatCalibrationPanel());
-    setPanelField(panel, "last executor result", runtimeState.lastExecutionResult ? compactJson(runtimeState.lastExecutionResult) : "none");
-    setPanelField(panel, "recent logs", RuntimeLogger.logs.slice(-5).map((entry) => `${entry.level}:${entry.phase}:${entry.message || entry.blockedReason || entry.error}`).join("\n") || "none");
+    const uiState = getPanelUiState();
+    const snapshot = buildPanelSnapshot(state, model);
+    applyPanelFrame(panel, uiState);
+    clearPanelNode(panel);
+    panel.appendChild(createStyleNode(getPanelCss()));
+    if (uiState.hidden) {
+      panel.appendChild(buildRestorePill(snapshot));
+    } else if (uiState.collapsed) {
+      panel.appendChild(buildCollapsedPill(snapshot));
+    } else {
+      panel.appendChild(buildFullPanel(snapshot, uiState));
+    }
+    bindPanelEvents(panel);
+    clampPanelPosition(panel);
   }
 
   function renderExecutionResult(executionResult) {
@@ -10629,9 +11386,883 @@
     renderPanel();
   }
 
-  function setPanelField(panel, field, value) {
-    const node = panel.querySelector(`[data-field="${field}"]`);
-    if (node) node.textContent = value == null ? "" : String(value);
+  function buildPanelSnapshot(state, model) {
+    const economy = state && state.economyState ? state.economyState : {};
+    const bestCandidate = model && model.bestCandidate ? model.bestCandidate : null;
+    const combo = model && model.comboOrchestrationState ? model.comboOrchestrationState : runtimeState.lastComboOrchestrationState || {};
+    const activePlan = runtimeState.comboStateMachine.activePlan;
+    const steps = safeArray(activePlan && activePlan.steps);
+    return {
+      state,
+      model,
+      economy,
+      bestCandidate,
+      combo,
+      activePlan,
+      steps,
+      currentStep: steps.find((step) => step && step.status === "running") || null,
+      nextStep: steps.find((step) => step && step.status === "pending") || null,
+      buffs: safeArray(state && state.buffState && state.buffState.buffs),
+      grimoire: safeObject(state && state.grimoireState),
+      audit: runtimeState.lastDecisionAudit
+    };
+  }
+
+  function buildFullPanel(snapshot, uiState) {
+    return el("div", { className: "ccv2-shell", "data-role": "full-panel" }, [
+      buildPanelHeader(),
+      buildStatusSummary(snapshot),
+      buildTabs(uiState),
+      el("div", { className: "ccv2-tab-content", "data-role": "tab-content" }, [buildSelectedTab(snapshot, uiState.selectedTab)]),
+      buildRecentLogsStrip()
+    ]);
+  }
+
+  function buildPanelHeader() {
+    return el("div", { className: "ccv2-header", "data-drag-handle": "true" }, [
+      el("div", { className: "ccv2-title", text: "Cookie Clicker V2" }),
+      el("div", { className: "ccv2-header-controls" }, [
+        controlButton("−", "collapsePanel", "Collapse"),
+        controlButton("▣", "toggleCompactMode", "Compact mode"),
+        controlButton("×", "hidePanel", "Hide")
+      ])
+    ]);
+  }
+
+  function buildStatusSummary(snapshot) {
+    const bestAction = snapshot.bestCandidate ? summarizeBestAction(snapshot.bestCandidate.action) : "none";
+    const fthof = getFtHoFSummary(snapshot);
+    const buffText = formatBuffSummary(snapshot.buffs);
+    return el("div", { className: "ccv2-summary", "data-role": "status-summary" }, [
+      miniStat("dryRun", String(runtimeConfig.dryRun), runtimeConfig.dryRun ? "safe" : "live"),
+      miniStat("auto", String(runtimeConfig.autoEnabled), runtimeConfig.autoEnabled ? "armed" : "safe"),
+      miniStat("GC", runtimeConfig.goldenCookieChannelEnabled ? "on" : "off", runtimeConfig.goldenCookieChannelEnabled ? "armed" : "safe"),
+      miniStat("combo", runtimeState.comboStateMachine.phase, comboBadgeKind(runtimeState.comboStateMachine.phase)),
+      miniStat("best", bestAction, bestAction === "none" ? "blocked" : "ready"),
+      miniStat("FtHoF", fthof, /unknown|none/.test(fthof) ? "blocked" : "ready"),
+      miniStat("buffs", buffText, buffText === "none" ? "blocked" : "ready")
+    ]);
+  }
+
+  function buildTabs(uiState) {
+    return el("div", { className: "ccv2-tabs", "data-role": "tabs" }, PANEL_TABS.map((tab) => {
+      return el("button", {
+        type: "button",
+        className: `ccv2-tab${uiState.selectedTab === tab ? " ccv2-tab-active" : ""}`,
+        "data-tab": tab,
+        text: tab
+      });
+    }));
+  }
+
+  function buildSelectedTab(snapshot, selectedTab) {
+    if (selectedTab === "Combo") return buildComboTab(snapshot);
+    if (selectedTab === "FtHoF") return buildFtHoFTab(snapshot);
+    if (selectedTab === "Actions") return buildActionsTab(snapshot);
+    if (selectedTab === "Audit") return buildAuditTab(snapshot);
+    if (selectedTab === "Logs") return buildLogsTab();
+    return buildMainTab(snapshot);
+  }
+
+  function buildMainTab(snapshot) {
+    const economy = snapshot.economy || {};
+    const best = snapshot.bestCandidate;
+    return el("div", { className: "ccv2-stack", "data-role": "main-tab" }, [
+      card("Runtime", [
+        row("status", runtimeState.status),
+        row("dryRun", String(runtimeConfig.dryRun), runtimeConfig.dryRun ? "safe" : "live"),
+        row("auto", String(runtimeConfig.autoEnabled), runtimeConfig.autoEnabled ? "armed" : "safe"),
+        row("golden cookie channel", runtimeConfig.goldenCookieChannelEnabled ? "on" : "off", runtimeConfig.goldenCookieChannelEnabled ? "armed" : "safe"),
+        row("last capture", formatLastCaptureTime())
+      ]),
+      card("Cookies", [
+        row("cookies", formatNumber(economy.cookies)),
+        row("bank", formatNumber(economy.bank)),
+        row("baseCpS", formatNumber(economy.baseCps)),
+        row("liveCpS", formatNumber(economy.liveCps))
+      ]),
+      card("Best Candidate", [
+        row("id", best ? safeString(best.id, "none") : "none"),
+        row("action", best ? safeString(best.action, "none") : "none"),
+        row("score", best ? formatNumber(best.score) : "none"),
+        row("blockedReason", best ? safeString(best.blockedReason, "none") : "none")
+      ]),
+      card("Safety", buildSafetyRows())
+    ]);
+  }
+
+  function buildComboTab(snapshot) {
+    const combo = snapshot.combo || {};
+    const status = getComboStatus();
+    const readiness = runtimeState.lastSafeFtHoFReadiness || buildSafeFtHoFReadinessFromSnapshot(snapshot);
+    return el("div", { className: "ccv2-stack", "data-role": "combo-tab" }, [
+      card("Combo Status", [
+        row("phase", status.phase, comboBadgeKind(status.phase)),
+        row("armed", status.armed ? "yes" : "no", status.armed ? "armed" : "safe"),
+        row("combo score", formatNumber(combo.comboScore)),
+        row("combo tier", safeString(combo.comboTier, "none")),
+        row("active plan id", safeString(status.activePlanId, "none")),
+        row("current step", status.currentStep ? `${status.currentStep.phase} ${status.currentStep.id}` : "none"),
+        row("next step", status.nextStep ? `${status.nextStep.phase} ${status.nextStep.id}` : "none"),
+        row("abort reason", safeString(status.abortReason || combo.abortReason, "none"))
+      ]),
+      card("Safe FtHoF Readiness", [
+        row("safe FtHoF", readiness.ready ? "ready" : "not ready", readiness.ready ? "ready" : "blocked"),
+        row("reason", readiness.reason || "none"),
+        row("useful CpS buff", readiness.usefulCpsBuff ? "yes" : "no", readiness.usefulCpsBuff ? "ready" : "blocked"),
+        row("next FtHoF valuable", readiness.nextFtHoFValuable ? "yes" : "no", readiness.nextFtHoFValuable ? "ready" : "blocked"),
+        row("prediction exact", readiness.predictionExact ? "yes" : "no", readiness.predictionExact ? "ready" : "blocked"),
+        row("prediction fresh", readiness.predictionFresh ? "yes" : "no", readiness.predictionFresh ? "ready" : "blocked"),
+        row("magic enough", readiness.magicEnough ? "yes" : "no", readiness.magicEnough ? "ready" : "blocked"),
+        row("plan clean", readiness.planClean ? "yes" : "no", readiness.planClean ? "ready" : "blocked")
+      ]),
+      card("Active Plan", buildPlanStepRows(snapshot.activePlan)),
+      card("Recovery", [
+        row("recovery debt", hasRecoveryDebt() ? "yes" : "no", hasRecoveryDebt() ? "armed" : "safe"),
+        row("recovery pending", hasRecoveryWork(snapshot.activePlan && snapshot.activePlan.recoveryPlan) ? "yes" : "no", hasRecoveryWork(snapshot.activePlan && snapshot.activePlan.recoveryPlan) ? "armed" : "safe"),
+        row("sold buildings", formatNumber(countSoldBuildings(snapshot.activePlan))),
+        row("sold Wizard Towers", formatNumber(countSoldWizardTowers(snapshot.activePlan)))
+      ])
+    ]);
+  }
+
+  function buildFtHoFTab(snapshot) {
+    const prediction = getFtHoFPredictionSnapshot(snapshot);
+    const grimoire = snapshot.grimoire || {};
+    const cost = safeNumber(grimoire.spellCosts && grimoire.spellCosts.forceTheHandOfFate, null);
+    const magic = safeNumber(grimoire.currentMagic, null);
+    const maxMagic = safeNumber(grimoire.maxMagic, null);
+    const canCast = cost != null && magic != null && magic >= cost;
+    const warnings = safeArray(prediction.warnings);
+    return el("div", { className: "ccv2-stack", "data-role": "fthof-tab" }, [
+      card("Prediction", [
+        row("Next", formatPredictionOutcome(prediction.next)),
+        row("Backfire", prediction.next ? String(prediction.next.backfire === true) : "unknown"),
+        row("Confidence", safeString(prediction.next && prediction.next.confidence || prediction.confidence, "unknown")),
+        row("Value tier", formatValueTier(prediction.next && prediction.next.outcome)),
+        row("Second", formatPredictionOutcome(prediction.second)),
+        row("Second backfire", prediction.second ? String(prediction.second.backfire === true) : "unknown"),
+        row("Second confidence", safeString(prediction.second && prediction.second.confidence || prediction.confidence, "unknown")),
+        row("Second tier", formatValueTier(prediction.second && prediction.second.outcome))
+      ]),
+      card("Magic", [
+        row("Magic", `${formatNumber(magic)} / ${formatNumber(maxMagic)}`),
+        row("Cost", formatNumber(cost)),
+        row("Can cast", canCast ? "yes" : "no", canCast ? "ready" : "blocked"),
+        row("Time to cast", formatTimeToCast(grimoire, cost))
+      ]),
+      card("Spell Count", [
+        row("seed", safeString(prediction.seed, "unknown")),
+        row("totalSpellCount", formatNumber(prediction.totalSpellCount))
+      ]),
+      card("Warnings", [textBlock(warnings.length ? warnings.slice(0, 8).join("\n") : "none")]),
+      el("div", { className: "ccv2-inline-actions" }, [actionButton("Refresh FtHoF", "checkFtHoF")])
+    ]);
+  }
+
+  function buildActionsTab(snapshot) {
+    return el("div", { className: "ccv2-action-groups", "data-role": "actions-tab" }, [
+      actionGroup("Basic", [
+        ["Capture", "capture"],
+        ["Run Model", "runModel"],
+        ["Run Once", "runOnce"],
+        ["Open Target", "openTarget"],
+        ["Calibrate", "calibrate"]
+      ]),
+      actionGroup("Automation", [
+        ["Toggle Auto", "toggleAuto"],
+        ["Toggle GC", "toggleGc"],
+        ["Dry Run On/Off", "toggleDryRun", runtimeConfig.dryRun ? "safe" : "live"],
+        ["Safe Mode", "safeMode", "safe"],
+        ["Stop", "stop", "warn"]
+      ]),
+      actionGroup("Combo", [
+        ["Plan Combo", "planCombo"],
+        ["Arm Combo", "armCombo"],
+        ["Disarm Combo", "disarmCombo"],
+        ["Abort Combo", "abortCombo", "warn"]
+      ]),
+      actionGroup("Active Combo Controls", [
+        ["Check FtHoF", "checkFtHoF"],
+        ["Check Buffs", "checkBuffs"],
+        ["Click GC + Refresh", "clickGcRefresh"],
+        ["Setup FtHoF-only", "setupFtHoFOnly"],
+        ["Plan Safe FtHoF", "planSafeFtHoF"],
+        ["Arm Safe FtHoF", "armSafeFtHoF"],
+        ["Cast Armed FtHoF", "castArmedFtHoF", "danger", !runtimeState.comboStateMachine.armed || !isSafeFtHoFOnlyPlanShape(snapshot.activePlan)],
+        ["Copy Combo Status", "copyComboStatus"],
+        ["Export Ledgers", "exportLedgers"]
+      ])
+    ]);
+  }
+
+  function buildAuditTab(snapshot) {
+    const audit = snapshot.audit;
+    const modelWarnings = safeArray(snapshot.model && snapshot.model.diagnostics && snapshot.model.diagnostics.modelWarnings).slice(0, 8);
+    const captureWarnings = safeArray(snapshot.state && snapshot.state.environmentState && snapshot.state.environmentState.captureWarnings).slice(0, 8);
+    return el("div", { className: "ccv2-stack", "data-role": "audit-tab" }, [
+      card("Decision Audit", decisionAuditRows(audit)),
+      card("Top Candidates", [textBlock(formatAuditTopCandidates(audit))]),
+      card("Model Warnings", [textBlock(modelWarnings.length ? modelWarnings.join("\n") : "none")]),
+      card("Capture Warnings", [textBlock(captureWarnings.length ? captureWarnings.join("\n") : "none")]),
+      card("Why Selected", [textBlock(formatWhySelectedDetailed(snapshot.model, snapshot.bestCandidate, audit))])
+    ]);
+  }
+
+  function buildLogsTab() {
+    return el("div", { className: "ccv2-stack", "data-role": "logs-tab" }, [
+      card("Recent Logs", [textBlock(formatRecentLogs(10))]),
+      card("Action Ledger", [textBlock(formatActionLedgerPanel())]),
+      card("Combo Ledger", [textBlock(formatComboLedgerPanel())]),
+      el("div", { className: "ccv2-log-actions" }, [
+        actionButton("Copy Logs", "copyLogs"),
+        actionButton("Clear Logs", "clearLogs"),
+        actionButton("Copy Action Ledger", "copyActionLedger"),
+        actionButton("Copy Combo Ledger", "copyComboLedger")
+      ])
+    ]);
+  }
+
+  function buildRecentLogsStrip() {
+    return el("div", { className: "ccv2-recent", "data-role": "recent-logs" }, [
+      el("div", { className: "ccv2-section-title", text: "Recent Logs" }),
+      textBlock(formatRecentLogs(3))
+    ]);
+  }
+
+  function buildCollapsedPill(snapshot) {
+    const phase = runtimeState.comboStateMachine.phase;
+    const pieces = ["CC V2", runtimeConfig.dryRun ? "dry" : "live"];
+    if (phase && phase !== "IDLE") pieces.push(phase);
+    return el("div", { className: "ccv2-pill", "data-action": "expandPanel", "data-drag-handle": "true", "data-role": "collapsed-pill", text: pieces.join(" | ") });
+  }
+
+  function buildRestorePill() {
+    return el("div", { className: "ccv2-pill", "data-action": "restorePanel", "data-drag-handle": "true", "data-role": "restore-pill", text: "CC V2 hidden" });
+  }
+
+  function controlButton(label, action, title) {
+    return el("button", { type: "button", className: "ccv2-control", title, "data-action": action, "data-panel-control": "true", text: label });
+  }
+
+  function actionGroup(title, items) {
+    return el("div", { className: "ccv2-card" }, [
+      el("div", { className: "ccv2-section-title", text: title }),
+      el("div", { className: "ccv2-button-grid" }, items.map((item) => actionButton(item[0], item[1], item[2], item[3])))
+    ]);
+  }
+
+  function actionButton(label, action, kind, softDisabled) {
+    const classes = ["ccv2-button"];
+    if (kind === "danger") classes.push("ccv2-button-danger");
+    if (kind === "safe") classes.push("ccv2-button-safe");
+    if (kind === "warn") classes.push("ccv2-button-warn");
+    if (kind === "live") classes.push("ccv2-button-live");
+    if (softDisabled) classes.push("ccv2-soft-disabled");
+    return el("button", { type: "button", className: classes.join(" "), "data-action": action, text: label });
+  }
+
+  function card(title, children) {
+    return el("div", { className: "ccv2-card" }, [
+      el("div", { className: "ccv2-section-title", text: title })
+    ].concat(children || []));
+  }
+
+  function row(label, value, badgeKind) {
+    const valueNode = badgeKind ? badge(String(value == null ? "none" : value), badgeKind) : el("span", { className: "ccv2-value", text: value == null ? "none" : String(value) });
+    return el("div", { className: "ccv2-row" }, [
+      el("span", { className: "ccv2-label", text: label }),
+      valueNode
+    ]);
+  }
+
+  function miniStat(label, value, badgeKind) {
+    return el("div", { className: "ccv2-mini" }, [
+      el("span", { className: "ccv2-mini-label", text: label }),
+      badge(String(value == null ? "none" : value), badgeKind)
+    ]);
+  }
+
+  function badge(value, kind) {
+    const normalized = kind || "blocked";
+    return el("span", { className: `ccv2-badge ccv2-badge-${normalized}`, text: value });
+  }
+
+  function textBlock(text) {
+    return el("pre", { className: "ccv2-text", text: truncateParagraph(text, 500) });
+  }
+
+  function el(tag, attrs, children) {
+    const node = root.document.createElement(tag);
+    const attributes = attrs || {};
+    Object.keys(attributes).forEach((key) => {
+      const value = attributes[key];
+      if (value == null) return;
+      if (key === "text") node.textContent = String(value);
+      else if (key === "className") {
+        node.className = value;
+        if (node.setAttribute) node.setAttribute("class", value);
+      } else if (key === "style" && typeof value === "object") {
+        Object.assign(node.style, value);
+      } else if (key === "type" || key === "title" || key.indexOf("data-") === 0) {
+        if (node.setAttribute) node.setAttribute(key, String(value));
+        else node[key] = String(value);
+      } else {
+        node[key] = value;
+      }
+    });
+    safeArray(children).forEach((child) => {
+      if (child == null) return;
+      node.appendChild(child);
+    });
+    return node;
+  }
+
+  function createStyleNode(css) {
+    const style = root.document.createElement("style");
+    style.textContent = css;
+    return style;
+  }
+
+  function clearPanelNode(panel) {
+    if (typeof panel.replaceChildren === "function") panel.replaceChildren();
+    else {
+      while (panel.firstChild && typeof panel.removeChild === "function") panel.removeChild(panel.firstChild);
+      if (Array.isArray(panel.children)) panel.children.length = 0;
+    }
+  }
+
+  function bindPanelEvents(panel) {
+    if (typeof panel.querySelectorAll !== "function") return;
+    domListToArray(panel.querySelectorAll("[data-tab]")).forEach((button) => {
+      button.addEventListener("click", () => {
+        updatePanelUiState({ selectedTab: button.getAttribute("data-tab") || "Main" });
+        renderPanel();
+      });
+    });
+    domListToArray(panel.querySelectorAll("[data-action]")).forEach((button) => {
+      button.addEventListener("click", (event) => {
+        if (runtimeState.panelDragMoved) {
+          runtimeState.panelDragMoved = false;
+          return;
+        }
+        const action = button.getAttribute("data-action");
+        const handled = handlePanelAction(action);
+        if (handled && typeof handled.then === "function") handled.catch((error) => {
+          RuntimeLogger.error("panel", { message: "Panel action failed", error: error && error.message || String(error) });
+          renderPanel();
+        });
+      });
+    });
+    domListToArray(panel.querySelectorAll("[data-drag-handle]")).forEach((handle) => attachPanelDrag(handle, panel));
+  }
+
+  function domListToArray(value) {
+    if (!value) return [];
+    if (Array.isArray(value)) return value;
+    try {
+      return Array.prototype.slice.call(value);
+    } catch (_error) {
+      return [];
+    }
+  }
+
+  async function handlePanelAction(action) {
+    if (action === "collapsePanel") updatePanelUiState({ collapsed: true, hidden: false });
+    else if (action === "expandPanel") updatePanelUiState({ collapsed: false, hidden: false });
+    else if (action === "hidePanel") updatePanelUiState({ hidden: true, collapsed: false });
+    else if (action === "restorePanel") updatePanelUiState({ hidden: false, collapsed: false });
+    else if (action === "toggleCompactMode") updatePanelUiState({ compactMode: !getPanelUiState().compactMode });
+    else if (action === "capture") runtimeState.lastPanelActionResult = captureAndRender();
+    else if (action === "runModel") runtimeState.lastPanelActionResult = runModelOnly();
+    else if (action === "runOnce") runtimeState.lastPanelActionResult = await runOnce({ source: "manual_run_once" });
+    else if (action === "toggleAuto") runtimeState.lastPanelActionResult = runtimeConfig.autoEnabled ? stop() : startAutoLoop();
+    else if (action === "toggleDryRun") {
+      runtimeConfig.dryRun = !runtimeConfig.dryRun;
+      runtimeState.lastPanelActionResult = { ok: true, dryRun: runtimeConfig.dryRun };
+    } else if (action === "openTarget") runtimeState.lastPanelActionResult = openTarget();
+    else if (action === "toggleGc") runtimeState.lastPanelActionResult = { ok: true, enabled: toggleGoldenCookieChannel() };
+    else if (action === "calibrate") runtimeState.lastPanelActionResult = runCaptureCalibration();
+    else if (action === "planCombo") runtimeState.lastPanelActionResult = runComboPlannerOnce();
+    else if (action === "armCombo") runtimeState.lastPanelActionResult = armCombo();
+    else if (action === "disarmCombo") runtimeState.lastPanelActionResult = disarmCombo();
+    else if (action === "abortCombo") runtimeState.lastPanelActionResult = await abortCombo("panel abort");
+    else if (action === "safeMode") runtimeState.lastPanelActionResult = applySafeMode();
+    else if (action === "stop") runtimeState.lastPanelActionResult = stop();
+    else if (action === "checkFtHoF") {
+      updatePanelUiState({ selectedTab: "FtHoF" });
+      runtimeState.lastPanelActionResult = checkFtHoFForPanel();
+    } else if (action === "checkBuffs") {
+      updatePanelUiState({ selectedTab: "Combo" });
+      runtimeState.lastPanelActionResult = checkBuffsForPanel();
+    } else if (action === "clickGcRefresh") runtimeState.lastPanelActionResult = await clickGoldenCookiesOnceAndRefresh();
+    else if (action === "setupFtHoFOnly") runtimeState.lastPanelActionResult = setupFtHoFOnlyMode();
+    else if (action === "planSafeFtHoF") {
+      updatePanelUiState({ selectedTab: "Combo" });
+      runtimeState.lastPanelActionResult = planSafeFtHoF();
+    } else if (action === "armSafeFtHoF") runtimeState.lastPanelActionResult = armSafeFtHoF();
+    else if (action === "castArmedFtHoF") {
+      updatePanelUiState({ selectedTab: "Actions" });
+      runtimeState.lastPanelActionResult = await castArmedSafeFtHoF();
+    } else if (action === "copyComboStatus") runtimeState.lastPanelActionResult = await copyTextToClipboard(JSON.stringify(getComboStatus(), null, 2), "combo status");
+    else if (action === "exportLedgers") {
+      updatePanelUiState({ selectedTab: "Logs" });
+      runtimeState.lastPanelActionResult = await copyTextToClipboard(JSON.stringify({ actionLedger: getActionLedger(), comboLedger: getComboLedger() }, null, 2), "ledgers");
+    } else if (action === "copyLogs") runtimeState.lastPanelActionResult = await copyTextToClipboard(JSON.stringify(RuntimeLogger.logs, null, 2), "logs");
+    else if (action === "clearLogs") {
+      RuntimeLogger.logs.length = 0;
+      runtimeState.lastPanelActionResult = { ok: true, message: "Runtime logs cleared" };
+    } else if (action === "copyActionLedger") runtimeState.lastPanelActionResult = await copyTextToClipboard(exportActionLedgerJSON(), "action ledger");
+    else if (action === "copyComboLedger") runtimeState.lastPanelActionResult = await copyTextToClipboard(exportComboLedgerJSON(), "combo ledger");
+    renderPanel();
+    return runtimeState.lastPanelActionResult;
+  }
+
+  function attachPanelDrag(handle, panel) {
+    if (!handle || !handle.addEventListener || handle.__ccv2DragBound) return;
+    handle.__ccv2DragBound = true;
+    handle.addEventListener("mousedown", (event) => {
+      if (isPanelControlTarget(event && event.target)) return;
+      const startX = safeNumber(event && event.clientX, 0);
+      const startY = safeNumber(event && event.clientY, 0);
+      const rect = getPanelRect(panel);
+      const offsetX = startX - rect.left;
+      const offsetY = startY - rect.top;
+      let moved = false;
+      const move = (moveEvent) => {
+        moved = true;
+        runtimeState.panelDragMoved = true;
+        const left = safeNumber(moveEvent && moveEvent.clientX, startX) - offsetX;
+        const top = safeNumber(moveEvent && moveEvent.clientY, startY) - offsetY;
+        setPanelPosition(panel, left, top, true);
+      };
+      const up = () => {
+        const target = root.document || root;
+        if (target.removeEventListener) {
+          target.removeEventListener("mousemove", move);
+          target.removeEventListener("mouseup", up);
+        }
+        if (!moved) runtimeState.panelDragMoved = false;
+        savePanelUiState();
+      };
+      const target = root.document || root;
+      if (target.addEventListener) {
+        target.addEventListener("mousemove", move);
+        target.addEventListener("mouseup", up);
+      }
+      if (event && event.preventDefault) event.preventDefault();
+    });
+  }
+
+  function isPanelControlTarget(target) {
+    let node = target;
+    while (node) {
+      if (node.getAttribute && node.getAttribute("data-panel-control") === "true") return true;
+      node = node.parentNode;
+    }
+    return false;
+  }
+
+  function getPanelUiState() {
+    if (runtimeState.panelUiState) return runtimeState.panelUiState;
+    let stored = null;
+    try {
+      if (root.localStorage && typeof root.localStorage.getItem === "function") stored = JSON.parse(root.localStorage.getItem(PANEL_UI_STATE_KEY) || "null");
+    } catch (_error) {
+      stored = null;
+    }
+    runtimeState.panelUiState = sanitizePanelUiState(stored);
+    return runtimeState.panelUiState;
+  }
+
+  function sanitizePanelUiState(value) {
+    const input = value && typeof value === "object" ? value : {};
+    const selectedTab = PANEL_TABS.includes(input.selectedTab) ? input.selectedTab : "Main";
+    return {
+      collapsed: input.collapsed === true,
+      hidden: input.hidden === true,
+      compactMode: input.compactMode === true,
+      selectedTab,
+      panelLeft: Number.isFinite(Number(input.panelLeft)) ? Number(input.panelLeft) : null,
+      panelTop: Number.isFinite(Number(input.panelTop)) ? Number(input.panelTop) : null
+    };
+  }
+
+  function updatePanelUiState(patch) {
+    const state = getPanelUiState();
+    Object.assign(state, patch || {});
+    if (!PANEL_TABS.includes(state.selectedTab)) state.selectedTab = "Main";
+    savePanelUiState();
+    return state;
+  }
+
+  function savePanelUiState() {
+    try {
+      if (root.localStorage && typeof root.localStorage.setItem === "function") root.localStorage.setItem(PANEL_UI_STATE_KEY, JSON.stringify(getPanelUiState()));
+    } catch (_error) {
+      return false;
+    }
+    return true;
+  }
+
+  function applyPanelFrame(panel, uiState) {
+    const classes = ["ccv2-panel"];
+    if (uiState.compactMode) classes.push("ccv2-compact");
+    if (uiState.collapsed) classes.push("ccv2-collapsed");
+    if (uiState.hidden) classes.push("ccv2-hidden");
+    panel.className = classes.join(" ");
+    if (panel.setAttribute) panel.setAttribute("class", classes.join(" "));
+    panel.style.position = "fixed";
+    panel.style.zIndex = "2147483647";
+    panel.style.left = uiState.panelLeft == null ? "" : `${uiState.panelLeft}px`;
+    panel.style.top = uiState.panelTop == null ? "12px" : `${uiState.panelTop}px`;
+    panel.style.right = uiState.panelLeft == null ? "12px" : "";
+  }
+
+  function getPanelRect(panel) {
+    if (panel && typeof panel.getBoundingClientRect === "function") {
+      const rect = panel.getBoundingClientRect();
+      if (rect) return { left: safeNumber(rect.left, 12), top: safeNumber(rect.top, 12), width: safeNumber(rect.width, 360), height: safeNumber(rect.height, 80) };
+    }
+    const uiState = getPanelUiState();
+    return {
+      left: safeNumber(uiState.panelLeft, 12),
+      top: safeNumber(uiState.panelTop, 12),
+      width: uiState.compactMode ? 300 : 360,
+      height: uiState.collapsed || uiState.hidden ? 34 : 400
+    };
+  }
+
+  function setPanelPosition(panel, left, top, persist) {
+    const width = getPanelRect(panel).width || (getPanelUiState().compactMode ? 300 : 360);
+    const height = getPanelRect(panel).height || 80;
+    const viewportWidth = safeNumber(root.innerWidth, width + 24);
+    const viewportHeight = safeNumber(root.innerHeight, height + 24);
+    const clampedLeft = Math.max(0, Math.min(left, Math.max(0, viewportWidth - width)));
+    const clampedTop = Math.max(0, Math.min(top, Math.max(0, viewportHeight - height)));
+    panel.style.left = `${clampedLeft}px`;
+    panel.style.top = `${clampedTop}px`;
+    panel.style.right = "";
+    const state = getPanelUiState();
+    state.panelLeft = clampedLeft;
+    state.panelTop = clampedTop;
+    if (persist) savePanelUiState();
+  }
+
+  function clampPanelPosition(panel) {
+    const uiState = getPanelUiState();
+    if (uiState.panelLeft == null && uiState.panelTop == null) return;
+    setPanelPosition(panel || runtimeState.panel, safeNumber(uiState.panelLeft, 0), safeNumber(uiState.panelTop, 0), true);
+  }
+
+  function getPanelCss() {
+    return `
+#${PANEL_ID} {
+  background: rgba(18, 20, 24, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  color: #f5f7fb;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 11px;
+  line-height: 1.35;
+  width: 360px;
+  max-height: 82vh;
+  overflow: auto;
+}
+#${PANEL_ID}.ccv2-compact { width: 300px; max-height: 70vh; }
+#${PANEL_ID}.ccv2-collapsed,
+#${PANEL_ID}.ccv2-hidden { width: auto; max-height: none; overflow: visible; cursor: pointer; }
+#${PANEL_ID} .ccv2-shell { padding: 8px; }
+#${PANEL_ID} .ccv2-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; cursor: move; }
+#${PANEL_ID} .ccv2-title { font-size: 13px; font-weight: 700; }
+#${PANEL_ID} .ccv2-header-controls { display: flex; gap: 4px; }
+#${PANEL_ID} button { border-radius: 7px; padding: 5px 7px; font-size: 11px; color: #f5f7fb; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.20); cursor: pointer; }
+#${PANEL_ID} button:hover { background: rgba(255,255,255,0.14); }
+#${PANEL_ID} .ccv2-control { width: 24px; height: 24px; padding: 0; line-height: 1; }
+#${PANEL_ID} .ccv2-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-bottom: 7px; }
+#${PANEL_ID} .ccv2-mini { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; background: rgba(255,255,255,0.045); border-radius: 7px; padding: 4px 5px; }
+#${PANEL_ID} .ccv2-mini-label, #${PANEL_ID} .ccv2-label { color: rgba(245,247,251,0.68); }
+#${PANEL_ID} .ccv2-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 7px; }
+#${PANEL_ID} .ccv2-tab { padding: 4px 2px; color: rgba(245,247,251,0.78); }
+#${PANEL_ID} .ccv2-tab-active { background: rgba(90, 160, 255, 0.26); border-color: rgba(90, 160, 255, 0.70); color: #fff; }
+#${PANEL_ID} .ccv2-card { background: rgba(255,255,255,0.055); border-radius: 8px; padding: 6px; margin-bottom: 6px; }
+#${PANEL_ID} .ccv2-section-title { font-weight: 700; margin-bottom: 5px; color: rgba(245,247,251,0.92); }
+#${PANEL_ID} .ccv2-row { display: grid; grid-template-columns: minmax(88px, 0.95fr) minmax(0, 1.45fr); gap: 6px; margin: 2px 0; align-items: start; }
+#${PANEL_ID} .ccv2-value { overflow-wrap: anywhere; color: #f5f7fb; }
+#${PANEL_ID} .ccv2-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; color: #edf2ff; font-family: inherit; font-size: 11px; }
+#${PANEL_ID} .ccv2-button-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+#${PANEL_ID} .ccv2-log-actions, #${PANEL_ID} .ccv2-inline-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-bottom: 6px; }
+#${PANEL_ID} .ccv2-button-danger { border-color: rgba(255, 95, 95, 0.9); color: #ffd8d8; }
+#${PANEL_ID} .ccv2-button-safe { border-color: rgba(81, 207, 102, 0.9); color: #d8ffe0; }
+#${PANEL_ID} .ccv2-button-warn { border-color: rgba(255, 212, 89, 0.9); color: #fff3bf; }
+#${PANEL_ID} .ccv2-button-live { border-color: rgba(255, 95, 95, 0.9); background: rgba(255, 95, 95, 0.12); }
+#${PANEL_ID} .ccv2-soft-disabled { opacity: 0.55; filter: grayscale(0.25); }
+#${PANEL_ID} .ccv2-badge { display: inline-block; min-width: 0; max-width: 100%; border-radius: 999px; padding: 1px 6px; font-size: 10px; font-weight: 700; text-align: center; overflow-wrap: anywhere; }
+#${PANEL_ID} .ccv2-badge-safe { color: #d8ffe0; background: rgba(81, 207, 102, 0.18); border: 1px solid rgba(81, 207, 102, 0.45); }
+#${PANEL_ID} .ccv2-badge-live { color: #ffd8d8; background: rgba(255, 95, 95, 0.18); border: 1px solid rgba(255, 95, 95, 0.45); }
+#${PANEL_ID} .ccv2-badge-armed { color: #fff3bf; background: rgba(255, 212, 89, 0.18); border: 1px solid rgba(255, 212, 89, 0.45); }
+#${PANEL_ID} .ccv2-badge-blocked { color: #e9ecef; background: rgba(173, 181, 189, 0.16); border: 1px solid rgba(173, 181, 189, 0.36); }
+#${PANEL_ID} .ccv2-badge-ready { color: #d0ebff; background: rgba(74, 144, 226, 0.22); border: 1px solid rgba(74, 144, 226, 0.52); }
+#${PANEL_ID} .ccv2-recent { padding: 0 1px 2px; }
+#${PANEL_ID} .ccv2-pill { padding: 7px 10px; min-width: 74px; user-select: none; cursor: move; font-weight: 700; white-space: nowrap; }
+`;
+  }
+
+  function summarizeBestAction(action) {
+    if (!action) return "none";
+    if (action === "wait" || action === "reserve" || /^wait_/.test(action)) return "wait";
+    if (action === "buy_building" || action === "buy_upgrade") return "buy";
+    if (action === "cast_spell") return "cast";
+    return safeString(action, "none");
+  }
+
+  function getFtHoFSummary(snapshot) {
+    const prediction = getFtHoFPredictionSnapshot(snapshot);
+    const next = prediction.next || {};
+    const outcome = safeString(next.outcome, "unknown");
+    const confidence = safeString(next.confidence || prediction.confidence, "unknown");
+    if (outcome === "unknown") return "none";
+    return `${outcome} ${confidence}`.trim();
+  }
+
+  function formatBuffSummary(buffs) {
+    const names = safeArray(buffs).filter((buff) => safeNumber(buff && buff.remainingTime, 1) !== 0).map((buff) => safeString(buff && buff.name, "")).filter(Boolean);
+    if (!names.length) return "none";
+    const useful = names.filter((name) => /frenzy|building special|dragon harvest|elder frenzy|dragonflight|devastation|godzamok/i.test(name));
+    return (useful.length ? useful : names).slice(0, 2).join(", ");
+  }
+
+  function comboBadgeKind(phase) {
+    const value = safeString(phase, "IDLE");
+    if (value === "ARMED" || value === "READY_TO_ARM" || value === "OBSERVING" || value === "CASTING_FTHOF" || value === "CLICKING_FTHOF_SHIMMER") return "armed";
+    if (value === "COMPLETE") return "ready";
+    if (value === "ABORTED" || value === "RECOVERY") return "blocked";
+    return "safe";
+  }
+
+  function formatLastCaptureTime() {
+    return runtimeState.lastCaptureTime ? new Date(runtimeState.lastCaptureTime * 1000).toLocaleTimeString() : "none";
+  }
+
+  function buildSafetyRows() {
+    return [
+      row("danger flags", runtimeConfig.dryRun ? "dryRun safety on" : "live mode", runtimeConfig.dryRun ? "safe" : "live"),
+      dangerFlagRow("FtHoF", runtimeConfig.allowFtHoFCast),
+      dangerFlagRow("DualCast", runtimeConfig.allowFtHoFDualCast || runtimeConfig.allowWizardTowerSellForDualCast),
+      dangerFlagRow("Godzamok", runtimeConfig.allowGodzamokSell || runtimeConfig.allowComboBuildingQuantityActions),
+      dangerFlagRow("ClickBurst", runtimeConfig.allowHighFrequencyClickBurst),
+      dangerFlagRow("BulkBuy", runtimeConfig.allowBulkBuildingBuyExecution)
+    ];
+  }
+
+  function dangerFlagRow(label, enabled) {
+    const kind = !enabled || runtimeConfig.dryRun ? "safe" : "live";
+    return row(label, enabled ? "on" : "off", kind);
+  }
+
+  function buildSafeFtHoFReadinessFromSnapshot(snapshot) {
+    const prediction = getFtHoFPredictionSnapshot(snapshot);
+    const next = prediction.next || {};
+    const confidence = safeString(next.confidence || prediction.confidence, "unknown");
+    const grimoire = snapshot.grimoire || {};
+    const cost = safeNumber(grimoire.spellCosts && grimoire.spellCosts.forceTheHandOfFate, null);
+    const buffDiagnostics = buildActiveBuffDiagnostics({ buffState: { buffs: snapshot.buffs } });
+    const usefulCpsBuff = buffDiagnostics.usefulCpsBuff;
+    const nextFtHoFAvailable = Boolean(next && next.outcome);
+    const predictionExact = confidence === "exact";
+    const predictionFreshness = getFtHoFPredictionFreshness(prediction, snapshot.state);
+    const predictionFresh = predictionFreshness.fresh;
+    const nextFtHoFValuable = nextFtHoFAvailable && next.backfire !== true && predictionExact && predictionFresh && isClickFrenzyOutcome(next.outcome);
+    const magicEnough = cost != null && safeNumber(grimoire.currentMagic, 0) >= cost;
+    const planClean = snapshot.activePlan ? isSafeFtHoFOnlyPlanShape(snapshot.activePlan) : true;
+    const reasons = [];
+    if (!usefulCpsBuff) reasons.push("useful_cps_buff_required");
+    if (!nextFtHoFAvailable) reasons.push("next_fthof_unavailable");
+    if (!predictionExact) reasons.push("prediction_confidence_not_exact");
+    if (!predictionFresh) reasons.push("fthof_prediction_stale");
+    if (nextFtHoFAvailable && !isClickFrenzyOutcome(next.outcome)) reasons.push("next_fthof_not_click_frenzy");
+    if (next.backfire === true) reasons.push("spell_backfire_blocked");
+    if (!magicEnough) reasons.push("insufficient_magic");
+    if (!planClean) reasons.push("plan_not_clean");
+    return {
+      ready: usefulCpsBuff && nextFtHoFValuable && magicEnough && planClean,
+      reason: reasons.join(", ") || "ready",
+      usefulCpsBuff,
+      rawActiveBuffNames: buffDiagnostics.rawActiveBuffNames,
+      usefulCpsBuffNames: buffDiagnostics.usefulCpsBuffNames,
+      nextFtHoFAvailable,
+      nextFtHoFValuable,
+      nextFtHoFClickFrenzyExact: nextFtHoFValuable,
+      predictionExact,
+      predictionFresh,
+      predictionFreshnessReason: predictionFreshness.reason,
+      magicEnough,
+      planClean
+    };
+  }
+
+  function buildPlanStepRows(plan) {
+    const steps = safeArray(plan && plan.steps);
+    if (!steps.length) return [textBlock("none")];
+    const nodes = steps.slice(0, 8).map((step, index) => {
+      return textBlock(`${index + 1}. ${safeString(step && step.phase, "UNKNOWN")} ${safeString(step && step.status, "pending")} ${step && step.required ? "required" : "optional"}`);
+    });
+    if (steps.length > 8) nodes.push(textBlock(`+${steps.length - 8} more steps`));
+    return nodes;
+  }
+
+  function countSoldBuildings(plan) {
+    return safeArray(plan && plan.steps).reduce((sum, step) => {
+      if (!step || step.action !== "sell_buildings_for_godzamok") return sum;
+      return sum + safeArray(step.target && step.target.sellPlan).reduce((inner, item) => inner + safeNumber(item && item.amount, 0), 0);
+    }, 0);
+  }
+
+  function countSoldWizardTowers(plan) {
+    return safeArray(plan && plan.steps).reduce((sum, step) => {
+      if (!step || step.action !== "sell_wizard_towers_for_dualcast") return sum;
+      return sum + safeNumber(step.target && (step.target.sellAmount || step.target.amount), 0);
+    }, 0);
+  }
+
+  function getFtHoFPredictionSnapshot(snapshot) {
+    const debug = runtimeState.lastFtHoFCheck || {};
+    if (debug.next || debug.second) {
+      return {
+        seed: debug.seed,
+        totalSpellCount: debug.totalSpellCount,
+        spellsCastTotal: debug.spellsCastTotal,
+        magic: debug.magic != null ? debug.magic : debug.currentMagic,
+        currentMagic: debug.currentMagic,
+        maxMagic: debug.maxMagic,
+        spellCost: debug.spellCost != null ? debug.spellCost : debug.fthofCost,
+        fthofCost: debug.fthofCost,
+        failChance: debug.failChance,
+        currentSeason: debug.currentSeason,
+        confidence: safeString(debug.prediction && debug.prediction.confidence, safeString(debug.next && debug.next.confidence, "unknown")),
+        next: normalizePredictionNode(debug.next),
+        second: normalizePredictionNode(debug.second),
+        warnings: safeArray(debug.warnings || debug.prediction && debug.prediction.warnings)
+      };
+    }
+    const combo = snapshot.combo || {};
+    const plan = combo.fthofPlan || {};
+    const predicted = snapshot.grimoire && snapshot.grimoire.predictedSpellOutcomes || {};
+    return {
+      seed: snapshot.state && snapshot.state.environmentState && (snapshot.state.environmentState.seed || snapshot.state.environmentState.saveSeed),
+      totalSpellCount: snapshot.grimoire && snapshot.grimoire.castHistory && snapshot.grimoire.castHistory.totalSpellsCast,
+      spellsCastTotal: snapshot.grimoire && snapshot.grimoire.castHistory && snapshot.grimoire.castHistory.totalSpellsCast,
+      magic: snapshot.grimoire && snapshot.grimoire.currentMagic,
+      currentMagic: snapshot.grimoire && snapshot.grimoire.currentMagic,
+      maxMagic: snapshot.grimoire && snapshot.grimoire.maxMagic,
+      spellCost: snapshot.grimoire && snapshot.grimoire.spellCosts && snapshot.grimoire.spellCosts.forceTheHandOfFate,
+      fthofCost: snapshot.grimoire && snapshot.grimoire.spellCosts && snapshot.grimoire.spellCosts.forceTheHandOfFate,
+      failChance: snapshot.grimoire && snapshot.grimoire.fthofFailChance,
+      currentSeason: snapshot.state && snapshot.state.seasonState && snapshot.state.seasonState.currentSeason,
+      confidence: safeString(plan.predictionConfidence || predicted.confidence, "unknown"),
+      next: normalizePredictionNode({
+        outcome: plan.nextOutcome || predicted.nextFtHoF,
+        backfire: plan.nextBackfire === true || predicted.nextFtHoFBackfire === true,
+        confidence: plan.predictionConfidence || predicted.confidence
+      }),
+      second: normalizePredictionNode({
+        outcome: plan.secondOutcome || predicted.secondFtHoF,
+        backfire: plan.secondBackfire === true || predicted.secondFtHoFBackfire === true,
+        confidence: plan.predictionConfidence || predicted.confidence
+      }),
+      warnings: []
+    };
+  }
+
+  function normalizePredictionNode(value) {
+    if (!value) return null;
+    const outcome = safeString(value.outcome || value.predictedOutcome, null);
+    if (!outcome) return null;
+    return {
+      outcome,
+      backfire: value.backfire === true || value.predictedBackfire === true,
+      confidence: safeString(value.confidence || value.predictionConfidence, "unknown")
+    };
+  }
+
+  function formatPredictionOutcome(node) {
+    if (!node) return "unknown";
+    return safeString(node.outcome, "unknown");
+  }
+
+  function formatValueTier(outcome) {
+    const text = safeString(outcome, "");
+    if (/click frenzy|elder frenzy|dragonflight/i.test(text)) return "S";
+    if (/frenzy|building special/i.test(text)) return "B";
+    if (!text) return "none";
+    return "C";
+  }
+
+  function formatTimeToCast(grimoire, cost) {
+    const magic = safeNumber(grimoire && grimoire.currentMagic, null);
+    const needed = safeNumber(cost, null);
+    if (magic == null || needed == null) return "unknown";
+    if (magic >= needed) return "0s";
+    const regen = safeNumber(grimoire && grimoire.magicRegen, 0);
+    if (regen <= 0) return "unknown";
+    return `${Math.ceil((needed - magic) / regen)}s`;
+  }
+
+  function decisionAuditRows(audit) {
+    const counts = audit && audit.candidateCounts || {};
+    return [
+      row("all", formatNumber(counts.all || 0)),
+      row("building", formatNumber(counts.building || 0)),
+      row("upgrade", formatNumber(counts.upgrade || 0)),
+      row("combo", formatNumber(counts.combo || 0)),
+      row("wait", formatNumber(counts.wait || 0)),
+      row("chain", formatNumber(counts.chain || 0))
+    ];
+  }
+
+  function formatWhySelectedDetailed(model, bestCandidate, audit) {
+    const why = formatWhySelected(model, bestCandidate);
+    const selected = safeArray(audit && audit.topCandidates).find((candidate) => candidate && candidate.id === safeString(bestCandidate && bestCandidate.id, ""));
+    const positive = safeArray(selected && selected.topPositiveScoreComponents)[0];
+    const negative = safeArray(selected && selected.topNegativeScoreComponents)[0];
+    return [
+      `why selected: ${truncateText(why, 220)}`,
+      `top positive component: ${positive ? `${positive.name}=${formatNumber(positive.value)}` : "none"}`,
+      `top negative component: ${negative ? `${negative.name}=${formatNumber(negative.value)}` : "none"}`
+    ].join("\n");
+  }
+
+  function formatRecentLogs(limit) {
+    const logs = RuntimeLogger.logs.slice(-limit);
+    if (!logs.length) return "none";
+    return logs.map((entry) => `${entry.level}:${entry.phase}:${entry.message || entry.blockedReason || entry.error || ""}`).join("\n");
+  }
+
+  function formatComboLedgerPanel() {
+    const entries = runtimeState.comboLedger.slice(-5);
+    if (!entries.length) return "none";
+    return entries.map((entry) => `#${entry.id} ${entry.action} ${entry.execution && entry.execution.ok ? "ok" : "blocked"} phase=${entry.comboSummary && entry.comboSummary.phaseAfter || "none"} message=${truncateText(entry.execution && entry.execution.message, 80)}`).join("\n");
+  }
+
+  function truncateParagraph(value, maxLength) {
+    const text = safeString(value, "none");
+    return text.length > maxLength ? `${text.slice(0, maxLength - 13)}... truncated` : text;
+  }
+
+  async function copyTextToClipboard(text, label) {
+    const output = safeString(text, "");
+    try {
+      if (root.navigator && root.navigator.clipboard && typeof root.navigator.clipboard.writeText === "function") {
+        await root.navigator.clipboard.writeText(output);
+        RuntimeLogger.info("panel", { message: `Copied ${label || "text"} to clipboard` });
+        return { ok: true, method: "clipboard", label };
+      }
+    } catch (error) {
+      RuntimeLogger.warn("panel", { message: `Clipboard copy failed for ${label || "text"}`, blockedReason: error && error.message || "clipboard_failed" });
+    }
+    if (root.console && typeof root.console.log === "function") root.console.log(`[CookieClickerV2Runtime ${label || "copy"}]`, output);
+    return { ok: true, method: "console", label };
   }
 
   function formatNumber(value) {
@@ -10755,6 +12386,14 @@
       debugCompareFtHoFPredictionNonMutating,
       runCaptureCalibration,
       getLastCaptureCalibrationReport: () => clonePlain(runtimeState.lastCaptureCalibrationReport),
+      applySafeMode,
+      setupFtHoFOnlyMode,
+      checkFtHoFForPanel,
+      checkBuffsForPanel,
+      clickGoldenCookiesOnceAndRefresh,
+      planSafeFtHoF,
+      armSafeFtHoF,
+      castArmedSafeFtHoF,
       WebNavigator,
       ActionExecutor,
       logs: RuntimeLogger.logs,
@@ -10777,6 +12416,27 @@
         waitForNewShimmerAfterSpell,
         buildActiveComboPlan,
         executeArmedComboPlan,
+        validateSafeFtHoFOnlyPlan,
+        isSafeFtHoFOnlyPlanShape,
+        buildSafeFtHoFReadiness,
+        buildActiveBuffDiagnostics,
+        classifyUsefulCpsBuff,
+        isPurchaseRelatedCandidate,
+        shouldSkipPurchaseCandidateBecauseBulkBuyOff,
+        autoTick,
+        getConsecutiveExecutorErrors() {
+          return runtimeState.consecutiveExecutorErrors;
+        },
+        getPanelUiState,
+        updatePanelUiState,
+        renderPanel,
+        ensurePanel,
+        applySafeMode,
+        setupFtHoFOnlyMode,
+        clickGoldenCookiesOnceAndRefresh,
+        planSafeFtHoF,
+        armSafeFtHoF,
+        castArmedSafeFtHoF,
         getBuildingBuyAmount,
         isBulkBuildingBuyCandidate,
         getBuildingCandidateKind,
@@ -10808,6 +12468,11 @@
           runtimeState.lastModelResult = null;
           runtimeState.lastGameState = null;
           runtimeState.consecutiveExecutorErrors = 0;
+          runtimeState.panelUiState = null;
+          runtimeState.lastFtHoFCheck = null;
+          runtimeState.lastBuffCheck = null;
+          runtimeState.lastSafeFtHoFReadiness = null;
+          runtimeState.lastPanelActionResult = null;
           runtimeState.status = "idle";
         }
       };
@@ -10819,10 +12484,12 @@
     if (root.document && root.document.readyState === "loading" && typeof root.document.addEventListener === "function") {
       root.document.addEventListener("DOMContentLoaded", () => {
         ensurePanel();
+        renderPanel();
         waitForGameReady();
       }, { once: true });
     } else {
       ensurePanel();
+      renderPanel();
       waitForGameReady();
     }
   }

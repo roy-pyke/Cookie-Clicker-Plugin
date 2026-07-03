@@ -1138,6 +1138,7 @@
       goldenCookiesOnScreen: shimmerModel.goldenCookiesOnScreen,
       wrathCookiesOnScreen: shimmerModel.wrathCookiesOnScreen,
       buildingsOwned,
+      activeBuffNames: buffModel.buffs.map((buff) => safeString(buff.name, "")).filter(Boolean),
       dragonflightActive: buffModel.buffs.some((buff) => /dragonflight/i.test(buff.name || "") && safeNonNegative(buff.remainingTime, 0) > 0),
       diminishIneptitudeActive: state.diminishIneptitudeActive === true || buffModel.buffs.some((buff) => /magic adept|diminish ineptitude/i.test(buff.name || "") && safeNonNegative(buff.remainingTime, 0) > 0),
       magicIneptActive: state.magicIneptActive === true || buffModel.buffs.some((buff) => /magic inept/i.test(buff.name || "") && safeNonNegative(buff.remainingTime, 0) > 0),
@@ -1148,6 +1149,12 @@
       wizardTowerCount: safeNonNegative(state.wizardTowerCount, null),
       wizardTowerLevel: safeNonNegative(state.wizardTowerLevel, null),
       fthofCost,
+      failChance: safeNonNegative(state.fthofFailChance, null),
+      runtimeAlgorithmVerified: state.fthofRuntimeCheck && state.fthofRuntimeCheck.verified === true,
+      runtimeAlgorithmReason: state.fthofRuntimeCheck && state.fthofRuntimeCheck.reason,
+      runtimeAlgorithmWarnings: state.fthofRuntimeCheck && state.fthofRuntimeCheck.warnings,
+      spellName: state.fthofSpellName,
+      spellId: state.fthofSpellId,
       explicitPrediction: exactPrediction,
       __testOnlyExactFtHoFOutcomes: predicted.__testOnlyExactFtHoFOutcomes
     }, {
@@ -1174,10 +1181,14 @@
         secondFtHoFBackfire: fthofPrediction.second ? fthofPrediction.second.backfire === true : false,
         confidence: fthofPrediction.confidence || "unknown",
         predictionVersion: fthofPrediction.predictionVersion,
+        reason: fthofPrediction.reason,
         warnings: fthofPrediction.warnings,
         seasonVariants: fthofPrediction.seasonVariants,
         nextFtHoFPrediction: fthofPrediction.next,
         secondFtHoFPrediction: fthofPrediction.second,
+        branchTrace: fthofPrediction.branchTrace,
+        randomTrace: fthofPrediction.randomTrace,
+        predictionContext: fthofPrediction.predictionContext,
         riskFlags: fthofPrediction.riskFlags
       },
       forceTheHandOfFate: {
@@ -1461,7 +1472,7 @@
     const confidence = predicted.confidence || "unknown";
     const riskFlags = unique(normalizeArray(predicted.warnings).concat(normalizeArray(predicted.riskFlags)));
     const valuableNext = nextPrediction && ["S", "A"].includes(nextPrediction.valueTier);
-    const canTrust = confidence === "exact" || confidence === "high";
+    const canTrust = confidence === "exact";
     const canCast = grimoireModel.currentMagic >= safeNonNegative(grimoireModel.spellCosts.forceTheHandOfFate, Infinity);
     const hasComboContext = comboScore >= safeNonNegative(config.comboMinimumScoreToExecute, 500) ||
       (nextPrediction && nextPrediction.outcome === "Click Frenzy" && (activeBuffFlags.frenzy || activeBuffFlags.buildingSpecial));
@@ -1507,6 +1518,9 @@
       next: null,
       second: null,
       seasonVariants: [],
+      branchTrace: [],
+      randomTrace: [],
+      predictionContext: null,
       riskFlags
     };
 
@@ -1533,6 +1547,9 @@
         next,
         second,
         seasonVariants: normalizeArray(safeOptions.seasonVariants || safeInput.seasonVariants),
+        branchTrace: [{ offset: 1, branch: "test_only_exact_outcomes" }],
+        randomTrace: [],
+        predictionContext: buildFtHoFPredictionContext(safeInput),
         riskFlags
       };
     }
@@ -1544,28 +1561,45 @@
       ["maxMagic", "missing_max_magic"],
       ["wizardTowerCount", "missing_wizard_tower_count"],
       ["wizardTowerLevel", "missing_wizard_tower_level"],
-      ["fthofCost", "missing_fthof_cost"]
+      ["fthofCost", "missing_fthof_cost"],
+      ["failChance", "missing_fail_chance"]
     ];
     requiredNumberFields.forEach(([field, warning]) => {
       if (!Number.isFinite(Number(safeInput[field]))) warnings.push(warning);
     });
     if (safeInput.currentSeason === null || safeInput.currentSeason === undefined) warnings.push("missing_current_season");
+    if (!Array.isArray(safeInput.activeBuffNames)) warnings.push("missing_active_buff_names");
     if (warnings.length) return Object.assign(baseOutput, { warnings });
+
+    if (safeInput.runtimeAlgorithmVerified !== true) {
+      const algorithmWarnings = normalizeArray(safeInput.runtimeAlgorithmWarnings);
+      return Object.assign(baseOutput, {
+        confidence: "unsafe",
+        reason: safeInput.runtimeAlgorithmReason || "fthof_runtime_algorithm_not_verified",
+        warnings: unique(warnings.concat(["fthof_runtime_algorithm_not_verified"], algorithmWarnings)),
+        predictionContext: buildFtHoFPredictionContext(safeInput)
+      });
+    }
 
     const next = simulateFtHoFCastAtOffset(safeInput, Math.floor(Number(safeInput.totalSpellsCast)), 1);
     const second = simulateFtHoFCastAtOffset(safeInput, Math.floor(Number(safeInput.totalSpellsCast)) + 1, 2);
     if (next && next.backfire) riskFlags.push(RISK_FLAGS.spellBackfireRisk);
     if (second && second.backfire) riskFlags.push("second_spell_backfire_risk");
     const seasonVariants = buildFtHoFSeasonVariants(safeInput);
+    const branchTrace = normalizeArray(next && next.branchTrace).concat(normalizeArray(second && second.branchTrace));
+    const randomTrace = normalizeArray(next && next.randomTrace).concat(normalizeArray(second && second.randomTrace));
     return {
       canPredict: Boolean(next),
       confidence: next ? "exact" : "unknown",
-      predictionVersion: "fthof-exact-v2.cookie-clicker-2.052",
+      predictionVersion: "fthof-exact-v2.cookie-clicker-runtime-verified",
       reason: next ? "exact_cookie_clicker_grimoire_algorithm" : "prediction_failed",
       warnings,
       next,
       second,
       seasonVariants,
+      branchTrace,
+      randomTrace,
+      predictionContext: buildFtHoFPredictionContext(safeInput),
       riskFlags: unique(riskFlags)
     };
   }
@@ -1585,24 +1619,56 @@
     });
   }
 
+  function buildFtHoFPredictionContext(input) {
+    return {
+      seed: safeString(input && input.seed, null),
+      totalSpellsCast: numberOrNull(input && input.totalSpellsCast),
+      currentSeason: safeString(input && input.currentSeason, null),
+      currentMagic: numberOrNull(input && input.currentMagic),
+      maxMagic: numberOrNull(input && input.maxMagic),
+      spellCost: numberOrNull(input && input.fthofCost),
+      failChance: numberOrNull(input && input.failChance),
+      goldenCookiesOnScreen: numberOrNull(input && input.goldenCookiesOnScreen),
+      wrathCookiesOnScreen: numberOrNull(input && input.wrathCookiesOnScreen),
+      buildingsOwned: numberOrNull(input && input.buildingsOwned),
+      activeBuffNames: normalizeArray(input && input.activeBuffNames),
+      dragonflightActive: input && input.dragonflightActive === true,
+      runtimeAlgorithmVerified: input && input.runtimeAlgorithmVerified === true,
+      runtimeAlgorithmReason: safeString(input && input.runtimeAlgorithmReason, null),
+      spellName: safeString(input && input.spellName, null),
+      spellId: numberOrNull(input && input.spellId)
+    };
+  }
+
   function simulateFtHoFCastAtOffset(input, spellOffset, outputOffset) {
     const random = createCookieClickerSeededRandom(`${String(input.seed)}/${spellOffset}`);
-    const failChance = computeFtHoFFailChance(input);
-    const failRoll = random();
+    const randomTrace = [];
+    const branchTrace = [];
+    const draw = createFtHoFRandomDraw(random, randomTrace, outputOffset);
+    const failChance = Number.isFinite(Number(input.failChance)) ? clamp01(Number(input.failChance)) : computeFtHoFFailChance(input);
+    const failRoll = draw("fail_roll");
     const backfire = failRoll >= 1 - failChance;
+    branchTrace.push({ offset: outputOffset, branch: backfire ? "backfire" : "success", failChance, failRoll });
     // Cookie Clicker constructs the shimmer before assigning its forced result.
     // The golden shimmer init consumes season sprite RNG, then x/y position RNG.
-    consumeFtHoFShimmerInitRandoms(random, input.currentSeason);
+    consumeFtHoFShimmerInitRandoms(draw, input.currentSeason, branchTrace, outputOffset);
     const internalOutcome = backfire
-      ? simulateFtHoFBackfireOutcome(random)
-      : simulateFtHoFSuccessOutcome(random, input);
+      ? simulateFtHoFBackfireOutcome(draw, branchTrace, outputOffset)
+      : simulateFtHoFSuccessOutcome(draw, input, branchTrace, outputOffset);
     const outcome = mapFtHoFInternalOutcome(internalOutcome);
-    return normalizePredictedOutcome({
+    const prediction = normalizePredictedOutcome({
       outcome,
       backfire,
       probability: backfire ? failChance : 1 - failChance,
-      isNegative: backfire || /ruin|clot|cursed finger/i.test(outcome)
+      isNegative: backfire || /ruin|clot|cursed finger/i.test(outcome),
+      seedUsed: `${String(input.seed)}/${spellOffset}`,
+      spellOffset,
+      randomTrace,
+      branchTrace,
+      failChance,
+      internalOutcome
     }, backfire, outputOffset);
+    return prediction;
   }
 
   function computeFtHoFFailChance(input) {
@@ -1616,33 +1682,71 @@
     return clamp01(failChance);
   }
 
-  function consumeFtHoFShimmerInitRandoms(random, season) {
+  function createFtHoFRandomDraw(random, trace, offset) {
+    return function draw(label) {
+      const value = random();
+      trace.push({ offset, label, value });
+      return value;
+    };
+  }
+
+  function consumeFtHoFShimmerInitRandoms(draw, season, branchTrace, outputOffset) {
     const normalizedSeason = String(season || "").toLowerCase();
-    if (["valentines", "fools", "easter", "halloween"].includes(normalizedSeason)) random();
-    random();
-    random();
+    if (["valentines", "fools", "easter", "halloween"].includes(normalizedSeason)) {
+      draw("shimmer_season_sprite");
+      branchTrace.push({ offset: outputOffset, branch: "shimmer_season_sprite", season: normalizedSeason });
+    }
+    draw("shimmer_x");
+    draw("shimmer_y");
   }
 
-  function simulateFtHoFSuccessOutcome(random, input) {
+  function simulateFtHoFSuccessOutcome(draw, input, branchTrace, outputOffset) {
     const choices = ["frenzy", "multiply cookies"];
-    if (input.dragonflightActive !== true) choices.push("click frenzy");
-    if (random() < 0.1) choices.push("cookie storm", "cookie storm", "blab");
-    if (safeNonNegative(input.buildingsOwned, 0) >= 10 && random() < 0.25) choices.push("building special");
-    if (random() < 0.15) return "cookie storm drop";
-    if (random() < 0.0001) choices.push("free sugar lump");
-    return chooseDeterministic(choices, random);
+    if (input.dragonflightActive !== true) {
+      choices.push("click frenzy");
+    } else {
+      branchTrace.push({ offset: outputOffset, branch: "dragonflight_suppressed_click_frenzy" });
+    }
+    const stormRoll = draw("success_cookie_storm_roll");
+    if (stormRoll < 0.1) choices.push("cookie storm", "cookie storm", "blab");
+    const buildingsOwned = safeNonNegative(input.buildingsOwned, 0);
+    if (buildingsOwned >= 10) {
+      const buildingRoll = draw("success_building_special_roll");
+      if (buildingRoll < 0.25) choices.push("building special");
+    } else {
+      branchTrace.push({ offset: outputOffset, branch: "building_special_ineligible", buildingsOwned });
+    }
+    const stormDropRoll = draw("success_cookie_storm_drop_roll");
+    if (stormDropRoll < 0.15) {
+      choices.length = 0;
+      choices.push("cookie storm drop");
+      branchTrace.push({ offset: outputOffset, branch: "cookie_storm_drop_choices_replaced" });
+    }
+    const sugarLumpRoll = draw("success_free_sugar_lump_roll");
+    if (sugarLumpRoll < 0.0001) choices.push("free sugar lump");
+    return chooseDeterministic(choices, draw, "success_choice", branchTrace, outputOffset);
   }
 
-  function simulateFtHoFBackfireOutcome(random) {
+  function simulateFtHoFBackfireOutcome(draw, branchTrace, outputOffset) {
     let choices = ["clot", "ruin cookies"];
-    if (random() < 0.1) choices.push("cursed finger", "blood frenzy");
-    if (random() < 0.003) choices.push("free sugar lump");
-    if (random() < 0.1) choices = ["blab"];
-    return chooseDeterministic(choices, random);
+    const cursedRoll = draw("backfire_cursed_or_blood_roll");
+    if (cursedRoll < 0.1) choices.push("cursed finger", "blood frenzy");
+    const sugarLumpRoll = draw("backfire_free_sugar_lump_roll");
+    if (sugarLumpRoll < 0.003) choices.push("free sugar lump");
+    const blabRoll = draw("backfire_blab_roll");
+    if (blabRoll < 0.1) {
+      choices = ["blab"];
+      branchTrace.push({ offset: outputOffset, branch: "backfire_blab_choices_replaced" });
+    }
+    return chooseDeterministic(choices, draw, "backfire_choice", branchTrace, outputOffset);
   }
 
-  function chooseDeterministic(values, random) {
-    return values[Math.floor(random() * values.length)];
+  function chooseDeterministic(values, draw, label, branchTrace, outputOffset) {
+    const choiceRoll = draw(label || "choice");
+    const index = Math.floor(choiceRoll * values.length);
+    const choice = values[index];
+    if (branchTrace) branchTrace.push({ offset: outputOffset, branch: label || "choice", choice, choiceIndex: index, choices: values.slice() });
+    return choice;
   }
 
   function mapFtHoFInternalOutcome(outcome) {
@@ -1650,7 +1754,8 @@
     if (text === "frenzy") return "Frenzy";
     if (text === "multiply cookies") return "Lucky";
     if (text === "click frenzy") return "Click Frenzy";
-    if (text === "cookie storm" || text === "cookie storm drop") return "Cookie Storm";
+    if (text === "cookie storm") return "Cookie Storm";
+    if (text === "cookie storm drop") return "Cookie Storm Drop";
     if (text === "cookie chain" || text === "chain cookie") return "Cookie Chain";
     if (text === "building special") return "Building Special";
     if (text === "blab") return "Blab";
@@ -1755,7 +1860,13 @@
       isClickBuff: /click frenzy|dragonflight/i.test(outcome),
       isCpsBuff: /elder frenzy|dragon harvest|building special/i.test(outcome) || /^frenzy$/i.test(outcome),
       isNegative: backfire || source.isNegative === true || /ruin|clot/i.test(outcome),
-      valueTier
+      valueTier,
+      seedUsed: safeString(source.seedUsed, null),
+      spellOffset: numberOrNull(source.spellOffset),
+      failChance: numberOrNull(source.failChance),
+      internalOutcome: safeString(source.internalOutcome, null),
+      randomTrace: normalizeArray(source.randomTrace),
+      branchTrace: normalizeArray(source.branchTrace)
     };
   }
 
@@ -2930,6 +3041,7 @@
     if (!grimoire || grimoire.unlocked !== true) return null;
     const prediction = grimoire.predictedSpellOutcomes || {};
     const nextPrediction = prediction.nextFtHoFPrediction || normalizePredictedOutcome(prediction.nextFtHoF, prediction.nextFtHoFBackfire, 1);
+    const expectedSpellCountBeforeCast = safeNonNegative(getPath(normalized.states, ["grimoireState", "castHistory", "totalSpellsCast"]), null);
     const expectedValue = safeNonNegative(getPath(combo, ["fthofPlan", "expectedValue"]), 0);
     const candidate = createComboCandidate(
       "combo:cast:fthof",
@@ -2941,6 +3053,11 @@
         predictedOutcome: prediction.nextFtHoF || null,
         predictedBackfire: prediction.nextFtHoFBackfire === true,
         predictionConfidence: prediction.confidence || "unknown",
+        expectedSpellCountBeforeCast,
+        expectedOutcome: prediction.nextFtHoF || null,
+        expectedBackfire: prediction.nextFtHoFBackfire === true,
+        expectedPredictionConfidence: prediction.confidence || "unknown",
+        plannedPredictionOffset: 0,
         expectedValue,
         castTiming: "blocked",
         magicCost: grimoire.spellCosts.forceTheHandOfFate
@@ -2979,7 +3096,7 @@
     if (automation.autoSpellEnabled !== true) return "autoSpellEnabled=false";
     if (config.allowFtHoFCast !== true && automation.allowFtHoFCast !== true) return "allowFtHoFCast=false";
     if (grimoire.currentMagic < safeNonNegative(grimoire.spellCosts.forceTheHandOfFate, Infinity)) return "insufficient_magic";
-    if (!(confidence === "exact" || confidence === "high")) return "spell_prediction_not_trusted";
+    if (confidence !== "exact") return "spell_prediction_not_trusted";
     if (prediction.nextFtHoFBackfire === true || nextPrediction && nextPrediction.backfire === true) return "spell_backfire_blocked";
     if (!nextPrediction || !["S", "A"].includes(nextPrediction.valueTier)) return "predicted_outcome_not_valuable";
     const hasComboContext = safeNonNegative(combo.comboScore, 0) >= safeNonNegative(config.comboMinimumScoreToExecute, 500) ||
@@ -3020,7 +3137,7 @@
     else if (!["CASTING_FTHOF", "DUALCAST_TOWER_SELL", "CASTING_SECOND_FTHOF"].includes(phase) && plan.reason !== "lower max magic for second FtHoF") blockedReason = "dual_cast_phase_not_ready";
     else if (safeNonNegative(plan.wizardTowersToSell, 0) <= 0) blockedReason = "invalid_building_amount";
     else if (safeNonNegative(plan.targetWizardTowersAfterSell, 0) < safeNonNegative(config.wizardTowerMinKeep, 1)) blockedReason = "wizardTowerMinKeep";
-    else if (!secondPrediction || !["S", "A"].includes(secondPrediction.valueTier) || !["exact", "high"].includes(prediction.confidence)) blockedReason = "second_fthof_prediction_not_valuable";
+    else if (!secondPrediction || !["S", "A"].includes(secondPrediction.valueTier) || prediction.confidence !== "exact") blockedReason = "second_fthof_prediction_not_valuable";
     else if (getPath(normalized.states, ["automationState", "buildingSellOperationActive"]) === true) blockedReason = "building_sell_operation_active";
     candidate.comboBlockedReason = blockedReason;
     if (blockedReason) {
@@ -6376,6 +6493,10 @@
   function safeNumber(value, fallback) {
     const number = Number(value);
     return Number.isFinite(number) ? number : fallback;
+  }
+
+  function safeString(value, fallback) {
+    return value === null || value === undefined ? fallback : String(value);
   }
 
   function safeNonNegative(value, fallback) {

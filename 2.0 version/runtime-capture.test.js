@@ -254,6 +254,9 @@ function createReadyGame() {
     getSpellCost(spell) {
       return spell === fthof ? 60 : null;
     },
+    getFailChance(spell) {
+      return spell === fthof ? 0.15 : null;
+    },
     spellsCastTotal: 17,
     spellsCast: 3,
     lastSpell: "hand of fate",
@@ -265,6 +268,7 @@ function createReadyGame() {
   assert.strictEqual(state.grimoireState.currentMagic, 42);
   assert.strictEqual(state.grimoireState.maxMagic, 100);
   assert.strictEqual(state.grimoireState.spellCosts.forceTheHandOfFate, 60);
+  assert.strictEqual(state.grimoireState.fthofFailChance, 0.15);
   assert.strictEqual(state.grimoireState.castHistory.totalSpellsCast, 17);
   assert.strictEqual(state.grimoireState.predictedSpellOutcomes.confidence, "unknown");
   assert.strictEqual(state.environmentState.seed, "seed");

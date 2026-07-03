@@ -5554,7 +5554,7 @@
 
   const DEFAULT_CONFIG = {
     enabledAtStartup: false,
-    intervalMs: 5000,
+    intervalMs: 500,
     purchaseCooldownMs: 1500,
     planningHorizonSeconds: 8 * 60 * 60,
     maxReasonableWaitSeconds: 15 * 60,

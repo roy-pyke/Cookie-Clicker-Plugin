@@ -233,6 +233,10 @@ function buildExactFtHoFFixtureState(overrides = {}) {
       currentMagic: 100,
       maxMagic: 100,
       magicRegen: 1,
+      fthofFailChance: 0.15,
+      fthofRuntimeCheck: { verified: true, reason: "test_runtime_fingerprint" },
+      fthofSpellName: "Force the Hand of Fate",
+      fthofSpellId: 1,
       spellCosts: { forceTheHandOfFate: 60 },
       castHistory: { totalSpellsCast: 12, spellsCastThisAscension: 12 },
       predictedSpellOutcomes: {
@@ -721,6 +725,7 @@ function testFtHoFExactDeterministicPrediction() {
     goldenCookiesOnScreen: 0,
     wrathCookiesOnScreen: 0,
     buildingsOwned: 100,
+    activeBuffNames: [],
     dragonflightActive: false,
     diminishIneptitudeActive: false,
     supremeIntellectActive: false,
@@ -728,7 +733,12 @@ function testFtHoFExactDeterministicPrediction() {
     maxMagic: 100,
     wizardTowerCount: 100,
     wizardTowerLevel: 1,
-    fthofCost: 70
+    fthofCost: 70,
+    failChance: 0.15,
+    runtimeAlgorithmVerified: true,
+    runtimeAlgorithmReason: "test_runtime_fingerprint",
+    spellName: "Force the Hand of Fate",
+    spellId: 1
   };
   const before = JSON.stringify(input);
   const prediction = mathModel.predictForceTheHandOfFate(input, {});
@@ -750,6 +760,7 @@ function testFtHoFExactBackfirePrediction() {
     goldenCookiesOnScreen: 0,
     wrathCookiesOnScreen: 0,
     buildingsOwned: 100,
+    activeBuffNames: [],
     dragonflightActive: false,
     diminishIneptitudeActive: false,
     supremeIntellectActive: false,
@@ -757,10 +768,39 @@ function testFtHoFExactBackfirePrediction() {
     maxMagic: 100,
     wizardTowerCount: 100,
     wizardTowerLevel: 1,
-    fthofCost: 70
+    fthofCost: 70,
+    failChance: 0.15,
+    runtimeAlgorithmVerified: true,
+    runtimeAlgorithmReason: "test_runtime_fingerprint",
+    spellName: "Force the Hand of Fate",
+    spellId: 1
   }, {});
   assert.strictEqual(prediction.next.backfire, true);
   assert.ok(prediction.riskFlags.includes(mathModel.RISK_FLAGS.spellBackfireRisk));
+}
+
+function testFtHoFPredictorUnsafeWithoutRuntimeVerification() {
+  const prediction = mathModel.predictForceTheHandOfFate({
+    seed: "abcde",
+    totalSpellsCast: 2,
+    currentSeason: "",
+    goldenCookiesOnScreen: 0,
+    wrathCookiesOnScreen: 0,
+    buildingsOwned: 100,
+    activeBuffNames: [],
+    dragonflightActive: false,
+    diminishIneptitudeActive: false,
+    supremeIntellectActive: false,
+    currentMagic: 100,
+    maxMagic: 100,
+    wizardTowerCount: 100,
+    wizardTowerLevel: 1,
+    fthofCost: 70,
+    failChance: 0.15
+  }, {});
+  assert.strictEqual(prediction.canPredict, false);
+  assert.strictEqual(prediction.confidence, "unsafe");
+  assert.strictEqual(prediction.reason, "fthof_runtime_algorithm_not_verified");
 }
 
 function testFtHoFUnknownPredictionBlocksCandidate() {
@@ -1237,6 +1277,7 @@ function testStrategyAscensionPressureCompressesLongPayback() {
   testFtHoFExactMockedOutcome,
   testFtHoFExactDeterministicPrediction,
   testFtHoFExactBackfirePrediction,
+  testFtHoFPredictorUnsafeWithoutRuntimeVerification,
   testFtHoFUnknownPredictionBlocksCandidate,
   testFtHoFBackfireAddsRisk,
   testFtHoFExecutableWhenExactAndAllowed,

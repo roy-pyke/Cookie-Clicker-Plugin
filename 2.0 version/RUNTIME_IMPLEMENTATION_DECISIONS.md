@@ -100,6 +100,20 @@ Before every actual FtHoF cast, the runtime captures fresh game state and predic
 
 Each FtHoF step stores `expectedSpellCountBeforeCast`, `expectedOutcome`, `expectedBackfire`, `expectedPredictionConfidence`, and `plannedPredictionOffset`. The spell count check prevents stale or shifted plans, and any mismatch blocks before `castSpell()` is called.
 
+## Runtime Panel UI Boundary
+
+The runtime panel render path is passive. `renderPanel()` reads cached runtime state, logs, ledgers, config, and UI state; it does not capture game state and does not run the math model.
+
+Panel buttons are explicit action boundaries. Capture, model, prediction, golden-cookie refresh, combo planning, arming, casting, copy, and ledger actions run only from button handlers or the public API methods behind those buttons.
+
+Collapse and hide are UI-only states. They do not call `stop()`, do not disable automation, and do not change combo state.
+
+`Safe Mode` is the panic action. It sets `dryRun=true`, stops automation/click burst activity, and disables risky combo/action flags. `Stop` remains the direct runtime stop button.
+
+Panel UI state is stored in `localStorage` under `CookieClickerV2Runtime.panelUiState`. Storage failures are ignored so the runtime can keep operating.
+
+No external UI library, font, stylesheet, image, or asset is used. All panel CSS is generated inside `runtime-adapter.js` and scoped to `#cookie-clicker-v2-runtime-panel`.
+
 ## Wizard Tower Dual-Cast Formula Boundary
 
 Wizard Tower max magic uses the live Grimoire formula:

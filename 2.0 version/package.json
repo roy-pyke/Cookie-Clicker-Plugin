@@ -1,5 +1,5 @@
 {
   "scripts": {
-    "test": "node build-userscript.js && node math-modeling-layer.test.js && node runtime-capture.test.js && node runtime-executor.test.js && node runtime-audit.test.js"
+    "test": "node build-userscript.js && node math-modeling-layer.test.js && node runtime-capture.test.js && node runtime-executor.test.js && node runtime-audit.test.js && node runtime-panel.test.js"
   }
 }

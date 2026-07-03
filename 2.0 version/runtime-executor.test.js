@@ -440,6 +440,29 @@ async function run() {
     const game = createGame();
     const fthof = { name: "Force the Hand of Fate" };
     game.Objects["Wizard tower"].minigame = {
+      magic: 100,
+      spellsCastTotal: 1,
+      spells: { "hand of fate": fthof },
+      getSpellCost() { return 60; },
+      castSpell() { throw new Error("should not cast stale FtHoF"); }
+    };
+    const runtime = loadRuntime(game);
+    const state = runtime.captureGameStateV2();
+    const candidate = fthofCandidate({
+      target: Object.assign({}, fthofCandidate().target, {
+        expectedSpellCountBeforeCast: 0
+      })
+    });
+    const result = await runtime.ActionExecutor.execute(candidate, state, null, { dryRun: false, autoSpellEnabled: true, allowFtHoFCast: true });
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(result.blockedReason, "fthof_prediction_stale");
+    assert.strictEqual(game.Objects["Wizard tower"].minigame.magic, 100);
+  }
+
+  {
+    const game = createGame();
+    const fthof = { name: "Force the Hand of Fate" };
+    game.Objects["Wizard tower"].minigame = {
       magic: 10,
       spellsCastTotal: 0,
       spells: { "hand of fate": fthof },

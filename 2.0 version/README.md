@@ -106,33 +106,50 @@ goldenCookieHoldDuringComboSetup = true
 goldenCookieAllowWrathDuringCombo = false
 ```
 
-## Runtime Panel
+## Panel UI
 
-The page shows a floating panel in the top-right corner. It displays:
+The page shows a floating dark runtime panel. The header has three controls:
 
-- runtime status
-- dryRun state
-- auto state
-- last capture time
-- cookies / bank
-- baseCps
-- liveCps
-- bestCandidate id
-- bestCandidate action
-- bestCandidate score
-- bestCandidate blockedReason
-- last executor result
-- recent runtime logs
+- `-`: collapse the panel into a `CC V2` pill with `dry` or `live` and the current non-idle combo phase.
+- `▣`: toggle compact mode.
+- `×`: hide the panel without stopping runtime activity.
 
-Panel buttons:
+When hidden, a `CC V2 hidden` restore pill remains visible. Clicking either pill restores the full panel. Collapse, hide, compact mode, selected tab, and drag position are persisted in `localStorage` under `CookieClickerV2Runtime.panelUiState`.
 
-- `Capture`: run `captureGameStateV2()` only.
-- `Run Model`: capture state and run `CookieClickerMathModelV2.buildMathModel`.
-- `Run Once`: capture, run model, and pass the best candidate to `ActionExecutor`.
-- `Toggle Auto`: start or stop the auto loop.
-- `Dry Run On/Off`: toggle dry-run mode.
-- `Open Target`: open the best candidate target panel or minigame without buying or high-risk action.
-- `Stop`: stop the auto loop immediately.
+Tabs:
+
+- `Main`: runtime, cookie economy, best candidate, and safety flags.
+- `Combo`: combo phase, safe FtHoF readiness, active plan steps, and recovery status.
+- `FtHoF`: prediction, magic, spell count, warnings, and `Refresh FtHoF`.
+- `Actions`: grouped buttons for basic actions, automation, combo controls, and Active Combo Controls.
+- `Audit`: compact decision audit, top candidates, warnings, and why-selected details.
+- `Logs`: recent logs, action ledger, combo ledger, and copy/clear-log buttons.
+
+Active Combo Controls:
+
+- `Check FtHoF`: refresh non-mutating FtHoF prediction and open the FtHoF tab.
+- `Check Buffs`: capture active buffs and open the Combo tab.
+- `Click GC + Refresh`: click allowed golden-cookie-channel shimmers and refresh capture; wrath cookies remain blocked unless explicitly enabled.
+- `Setup FtHoF-only`: enable only the conservative FtHoF-only flags while keeping `dryRun=true`.
+- `Plan Safe FtHoF`: build a one-cast FtHoF-only plan only when a useful CpS buff, valuable exact/high FtHoF prediction, enough magic, and a clean plan are present.
+- `Arm Safe FtHoF`: arm the safe FtHoF-only plan after revalidation.
+- `Cast Armed FtHoF`: recapture, revalidate prediction, require a useful CpS buff, and reject Wizard Tower sells, Godzamok sells, click bursts, recovery, buys, and dual-cast plans.
+- `Copy Combo Status`: copy current combo status JSON.
+- `Export Ledgers`: copy action and combo ledgers and open the Logs tab.
+
+`Safe Mode` is the panic button. It sets `dryRun=true`, stops the auto loop, stops any click burst, and disables risky combo/action flags.
+
+Suggested workflow:
+
+1. Click `Click GC + Refresh`.
+2. Open `FtHoF` and check the next prediction.
+3. Open `Combo` and confirm a useful CpS buff.
+4. Click `Setup FtHoF-only`.
+5. Click `Plan Safe FtHoF`.
+6. Click `Arm Safe FtHoF`.
+7. Click `Cast Armed FtHoF`.
+8. Click `Export Ledgers`.
+9. If anything looks wrong, click `Safe Mode`.
 
 ## Console API
 

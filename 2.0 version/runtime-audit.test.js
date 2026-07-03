@@ -119,6 +119,7 @@ function installFtHoFMinigame(game, options = {}) {
     spellsCastTotal: options.spellsCastTotal === undefined ? 10 : options.spellsCastTotal,
     spells: { "hand of fate": fthof },
     getSpellCost() { return options.cost === undefined ? 1 : options.cost; },
+    getFailChance() { return options.failChance === undefined ? 0.15 : options.failChance; },
     castSpell(spell) {
       assert.strictEqual(spell, fthof);
       castCount += 1;
@@ -499,8 +500,9 @@ async function run() {
     runtime.config.stableCandidateRequiredCount = 2;
     runtime.config.neverSpendBelowHardReserve = false;
     const result = await runtime.runOnce({ source: "auto_loop" });
-    assert.strictEqual(result.executionResult.ok, false);
-    assert.strictEqual(result.executionResult.blockedReason, "bulk_buy_not_enabled");
+    assert.strictEqual(result.executionResult.ok, true);
+    assert.strictEqual(result.executionResult.skipped, true);
+    assert.strictEqual(result.executionResult.blockedReason, "bulk_buy_disabled");
     assert.strictEqual(game.ObjectsById[0].amount, 0);
   }
 
@@ -510,6 +512,7 @@ async function run() {
     runtime.__testOnly.setMathModel(fakeModel(bestCandidate()));
     runtime.config.dryRun = false;
     runtime.config.conservativeAutoEnabled = true;
+    runtime.config.allowBulkBuildingBuyExecution = true;
     runtime.config.requireStableCandidateCaptures = true;
     runtime.config.stableCandidateRequiredCount = 2;
     runtime.config.neverSpendBelowHardReserve = false;
@@ -526,6 +529,7 @@ async function run() {
     const runtime = loadRuntime(game);
     runtime.__testOnly.setMathModel(fakeModel(bestCandidate({ confidence: "unknown" })));
     runtime.config.dryRun = false;
+    runtime.config.allowBulkBuildingBuyExecution = true;
     runtime.config.neverSpendBelowHardReserve = false;
     const result = await runtime.runOnce({ source: "auto_loop" });
     assert.strictEqual(result.executionResult.blockedReason, "candidate_confidence_too_low");
@@ -780,7 +784,7 @@ async function run() {
       recapturedSecondOutcome: "Lucky"
     });
     assert.strictEqual(result.ok, false);
-    assert.strictEqual(result.blockedReason, "spell_count_mismatch_before_cast");
+    assert.strictEqual(result.blockedReason, "fthof_prediction_stale");
     assert.strictEqual(minigame.castCount, 0);
   }
 
