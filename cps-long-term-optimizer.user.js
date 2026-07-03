@@ -4488,7 +4488,7 @@
   const CC2_RUNTIME_CONFIG = {
     dryRunOnly: true,
     allowExecutor: false,
-    decisionIntervalMs: 5000,
+    decisionIntervalMs: 1000,
     debugPanelEnabled: true,
     debugPanelCollapsed: false,
     maxTopCandidatesShown: 8,

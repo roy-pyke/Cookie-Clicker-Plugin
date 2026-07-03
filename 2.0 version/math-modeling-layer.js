@@ -35,6 +35,7 @@
     "ascensionState",
     "priceModifierState",
     "automationState",
+    "comboOrchestrationState",
     "candidateState",
     "environmentState"
   ];
@@ -110,6 +111,10 @@
 
   const BUILDING_PRICE_GROWTH = 1.15;
   const DEFAULT_BUILDING_SLOT_COUNT = 20;
+  const WIZARD_TOWER_BUILDING_ID = 7;
+  const GODZAMOK_DEFAULT_SELL_BUILDING_IDS = [2, 3, 4, 5, 8, 9];
+  const GODZAMOK_NEVER_SELL_BUILDING_IDS = [0, 1, 6, 7, 19];
+  const FTHOF_SEASONS = ["", "valentines", "fools", "easter", "halloween", "christmas"];
 
   const STANDARD_BUILDING_THRESHOLDS = [
     1, 10, 25, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500,
@@ -198,6 +203,37 @@
     waitCandidateLimit: 20,
     staleSnapshotSeconds: 30,
     maxExecutableThresholdBuyAmount: 100,
+    comboAutomationEnabled: false,
+    comboPlanningEnabled: true,
+    comboManualArmRequired: true,
+    comboAutoExecuteEnabled: false,
+    allowFtHoFCast: false,
+    allowFtHoFDualCast: false,
+    allowWizardTowerSellForDualCast: false,
+    allowGodzamokSell: false,
+    allowComboBuildingQuantityActions: false,
+    allowHighFrequencyClickBurst: false,
+    comboDecisionIntervalMs: 250,
+    comboClickPollIntervalMs: 25,
+    comboMaxClicksPerSecond: 80,
+    comboMaxBurstSeconds: 15,
+    comboAbortOnUnexpectedBuffChange: true,
+    comboAbortOnPredictionMismatch: true,
+    comboMinimumScoreToArm: 250,
+    comboMinimumScoreToExecute: 500,
+    godzamokDefaultSellAmount: 100,
+    godzamokMaxTotalBuildingsSold: 600,
+    godzamokMaxCpsContributionPerSoldBuilding: 0.05,
+    godzamokMaxTotalCpsContributionSold: 0.20,
+    godzamokProtectKeyBuildings: true,
+    godzamokRebuildAfterBurst: true,
+    wizardTowerMinKeep: 1,
+    wizardTowerRestoreAfterDualCast: true,
+    wizardTowerMaxSellForDualCast: 1000,
+    goldenCookieNormalPolicy: "click_immediately",
+    goldenCookieComboPolicy: "smart_combo_timing",
+    goldenCookieHoldDuringComboSetup: true,
+    goldenCookieAllowWrathDuringCombo: false,
     currentTime: null,
     allowUnsafeExecution: false,
     whitelistIds: [],
@@ -294,6 +330,12 @@
       config,
       diagnostics
     );
+    modelState.comboOrchestrationModel = buildComboOrchestrationModel(
+      normalized,
+      modelState,
+      config,
+      diagnostics
+    );
     modelState.sugarLumpModel = buildSugarLumpModel(
       normalized,
       modelState.economyModel,
@@ -347,6 +389,7 @@
       gardenModel: modelState.gardenModel,
       stockMarketModel: modelState.stockMarketModel,
       dragonModel: modelState.dragonModel,
+      comboOrchestrationState: modelState.comboOrchestrationModel,
       sugarLumpModel: modelState.sugarLumpModel,
       seasonModel: modelState.seasonModel,
       ascensionModel: modelState.ascensionModel,
@@ -1072,40 +1115,84 @@
     const maxMagic = safeNonNegative(state.maxMagic, 0);
     const magicRegen = safeNonNegative(state.magicRegen, maxMagic > 0 ? maxMagic / 3600 : 0);
     const fthofCost = safeNonNegative(spellCosts.forceTheHandOfFate, null);
+    const buildingCounts = normalizeArray(normalized.states.buildingState && normalized.states.buildingState.buildingCounts);
+    const buildingsOwned = safeNonNegative(state.buildingsOwned, sum(buildingCounts.map((count) => safeNonNegative(count, 0))));
+    const supremeIntellectAuraMult = safeNonNegative(state.supremeIntellectAuraMult, state.supremeIntellectActive === true ? 1 : 0);
     const timeToFtHoF = fthofCost == null || currentMagic >= fthofCost
       ? 0
       : magicRegen > 0 ? (fthofCost - currentMagic) / magicRegen : Infinity;
     const predicted = state.predictedSpellOutcomes || {};
+    const castHistory = normalizeCastHistory(state.castHistory);
+    const exactPrediction = predicted.confidence === "exact" ? {
+      confidence: "exact",
+      nextFtHoF: predicted.nextFtHoF,
+      nextFtHoFBackfire: predicted.nextFtHoFBackfire === true,
+      secondFtHoF: predicted.secondFtHoF,
+      secondFtHoFBackfire: predicted.secondFtHoFBackfire === true,
+      seasonVariants: predicted.seasonVariants
+    } : null;
+    const fthofPrediction = predictForceTheHandOfFate({
+      seed: getPath(normalized.states, ["environmentState", "seed"]) || getPath(normalized.states, ["environmentState", "saveSeed"]),
+      totalSpellsCast: castHistory.totalSpellsCast,
+      currentSeason: getPath(normalized.states, ["seasonState", "currentSeason"]),
+      goldenCookiesOnScreen: shimmerModel.goldenCookiesOnScreen,
+      wrathCookiesOnScreen: shimmerModel.wrathCookiesOnScreen,
+      buildingsOwned,
+      dragonflightActive: buffModel.buffs.some((buff) => /dragonflight/i.test(buff.name || "") && safeNonNegative(buff.remainingTime, 0) > 0),
+      diminishIneptitudeActive: state.diminishIneptitudeActive === true || buffModel.buffs.some((buff) => /magic adept|diminish ineptitude/i.test(buff.name || "") && safeNonNegative(buff.remainingTime, 0) > 0),
+      magicIneptActive: state.magicIneptActive === true || buffModel.buffs.some((buff) => /magic inept/i.test(buff.name || "") && safeNonNegative(buff.remainingTime, 0) > 0),
+      supremeIntellectActive: state.supremeIntellectActive === true || supremeIntellectAuraMult > 0,
+      supremeIntellectAuraMult,
+      currentMagic,
+      maxMagic,
+      wizardTowerCount: safeNonNegative(state.wizardTowerCount, null),
+      wizardTowerLevel: safeNonNegative(state.wizardTowerLevel, null),
+      fthofCost,
+      explicitPrediction: exactPrediction,
+      __testOnlyExactFtHoFOutcomes: predicted.__testOnlyExactFtHoFOutcomes
+    }, {
+      __testOnlyExactFtHoFOutcomes: predicted.__testOnlyExactFtHoFOutcomes,
+      seasonVariants: predicted.seasonVariants
+    });
     return {
       unlocked: state.unlocked === true,
       wizardTowerCount: safeNonNegative(state.wizardTowerCount, null),
       wizardTowerLevel: safeNonNegative(state.wizardTowerLevel, null),
+      buildingsOwned,
+      supremeIntellectAuraMult,
       currentMagic,
       maxMagic,
       magicRegen,
       spells: normalizeArray(state.spells),
       spellCosts,
       canCast,
-      castHistory: normalizeCastHistory(state.castHistory),
+      castHistory,
       predictedSpellOutcomes: {
-        nextFtHoF: predicted.nextFtHoF || null,
-        nextFtHoFBackfire: predicted.nextFtHoFBackfire === true,
-        secondFtHoF: predicted.secondFtHoF || null,
-        confidence: predicted.confidence || "unknown"
+        nextFtHoF: fthofPrediction.next ? fthofPrediction.next.outcome : null,
+        nextFtHoFBackfire: fthofPrediction.next ? fthofPrediction.next.backfire === true : false,
+        secondFtHoF: fthofPrediction.second ? fthofPrediction.second.outcome : null,
+        secondFtHoFBackfire: fthofPrediction.second ? fthofPrediction.second.backfire === true : false,
+        confidence: fthofPrediction.confidence || "unknown",
+        predictionVersion: fthofPrediction.predictionVersion,
+        warnings: fthofPrediction.warnings,
+        seasonVariants: fthofPrediction.seasonVariants,
+        nextFtHoFPrediction: fthofPrediction.next,
+        secondFtHoFPrediction: fthofPrediction.second,
+        riskFlags: fthofPrediction.riskFlags
       },
       forceTheHandOfFate: {
         affordableByMagic: fthofCost != null && currentMagic >= fthofCost,
         timeToCast: timeToFtHoF,
-        predictedOutcome: predicted.nextFtHoF || null,
+        predictedOutcome: fthofPrediction.next ? fthofPrediction.next.outcome : null,
         existingGoldenCookieBackfireRisk: shimmerModel.goldenCookiesOnScreen > 0 ? 0.15 : 0,
         comboAlignmentValue: buffModel.comboState.isComboActive ? economyModel.baseCps * buffModel.comboState.remainingWindow : 0,
         spellCookieValue: estimateGoldenCookieValue(economyModel, buffModel, economyModel.bank),
-        wrathRisk: predicted.nextFtHoFBackfire === true ? 0.75 : 0.1,
+        wrathRisk: fthofPrediction.next && fthofPrediction.next.backfire === true ? 0.75 : 0.1,
         castPolicy: "model_only_requires_autoSpellEnabled_and_safety_clearance"
       },
       lumpRefillState: normalizeLumpRefillState(state.lumpRefillState, economyModel, buffModel),
       confidence: state.unlocked === true ? aggregateConfidence(canCast.map((item) => item.confidence)) : "high",
-      riskFlags: predicted.nextFtHoFBackfire === true ? [RISK_FLAGS.spellBackfireRisk] : []
+      riskFlags: unique(normalizeArray(fthofPrediction.riskFlags).concat(fthofPrediction.next && fthofPrediction.next.backfire === true ? RISK_FLAGS.spellBackfireRisk : []))
     };
   }
 
@@ -1189,6 +1276,670 @@
       confidence: auraEffects.length ? aggregateConfidence(auraEffects.map((effect) => effect.confidence)) : "high",
       riskFlags: state.canSwitchAura === true ? [RISK_FLAGS.auraSwitchCostRisk] : []
     };
+  }
+
+  function buildComboOrchestrationModel(normalized, modelState, config, diagnostics) {
+    const automationState = normalized.states.automationState || {};
+    const existing = normalized.states.comboOrchestrationState || {};
+    const activeBuffs = modelState.buffModel.buffs
+      .filter((buff) => safeNonNegative(buff.remainingTime, 0) > 0)
+      .map((buff) => Object.assign({}, buff, { flags: classifyComboBuff(buff) }));
+    const activeBuffFlags = {
+      frenzy: activeBuffs.some((buff) => buff.flags.frenzy),
+      clickFrenzy: activeBuffs.some((buff) => buff.flags.clickFrenzy),
+      buildingSpecial: activeBuffs.some((buff) => buff.flags.buildingSpecial),
+      elderFrenzy: activeBuffs.some((buff) => buff.flags.elderFrenzy),
+      dragonHarvest: activeBuffs.some((buff) => buff.flags.dragonHarvest),
+      dragonflight: activeBuffs.some((buff) => buff.flags.dragonflight),
+      clot: activeBuffs.some((buff) => buff.flags.clot),
+      cursedFinger: activeBuffs.some((buff) => buff.flags.cursedFinger),
+      godzamok: activeBuffs.some((buff) => buff.flags.godzamok)
+    };
+    const positiveBuffs = activeBuffs.filter((buff) => isPositiveComboBuff(buff));
+    const cpsMultiplier = positiveBuffs
+      .filter((buff) => buff.flags.frenzy || buff.flags.buildingSpecial || buff.flags.elderFrenzy || buff.flags.dragonHarvest || normalizeArray(buff.affects).includes("cps") || normalizeArray(buff.affects).includes("building"))
+      .reduce((product, buff) => product * multiplierOrOne(buff.multiplier), 1);
+    const clickMultiplier = positiveBuffs
+      .filter((buff) => buff.flags.clickFrenzy || buff.flags.dragonflight || buff.flags.godzamok || normalizeArray(buff.affects).includes("click"))
+      .reduce((product, buff) => product * multiplierOrOne(buff.multiplier), 1);
+    const remainingTimes = positiveBuffs.map((buff) => safeNonNegative(buff.remainingTime, 0)).filter((time) => time > 0);
+    const shortestPositiveBuffRemaining = remainingTimes.length ? Math.min.apply(null, remainingTimes) : null;
+    const burstWindowSeconds = shortestPositiveBuffRemaining == null
+      ? 0
+      : Math.min(shortestPositiveBuffRemaining, safeNonNegative(config.comboMaxBurstSeconds, 15));
+    const comboScore = computeComboScore(activeBuffFlags);
+    const comboTier = computeComboTier(comboScore);
+    const configuredClickCps = safeNonNegative(automationState.clicksPerSecond, 0);
+    const clickBurstCps = configuredClickCps > 0
+      ? Math.min(safeNonNegative(config.comboMaxClicksPerSecond, 80), configuredClickCps)
+      : safeNonNegative(config.comboMaxClicksPerSecond, 80);
+    const highFrequencyClickPlan = {
+      shouldClick: Boolean(
+        activeBuffFlags.clickFrenzy ||
+        activeBuffFlags.dragonflight ||
+        activeBuffFlags.elderFrenzy ||
+        activeBuffFlags.godzamok ||
+        comboScore >= safeNonNegative(config.comboMinimumScoreToExecute, 500)
+      ),
+      clicksPerSecond: clickBurstCps,
+      durationSeconds: Math.min(burstWindowSeconds, safeNonNegative(config.comboMaxBurstSeconds, 15)),
+      triggerReason: comboScore >= safeNonNegative(config.comboMinimumScoreToExecute, 500) ? "combo_score_execute_threshold" : inferClickBurstTriggerReason(activeBuffFlags),
+      riskFlags: config.allowHighFrequencyClickBurst === true || automationState.allowHighFrequencyClickBurst === true ? [] : ["allowHighFrequencyClickBurst=false"]
+    };
+    if (!highFrequencyClickPlan.shouldClick) {
+      highFrequencyClickPlan.clicksPerSecond = null;
+      highFrequencyClickPlan.durationSeconds = 0;
+      highFrequencyClickPlan.triggerReason = "no_click_burst_trigger";
+    }
+
+    const fthofPlan = buildFtHoFComboPlan(normalized, modelState.grimoireModel, activeBuffFlags, comboScore, config, diagnostics);
+    const towerDualCastPlan = planWizardTowerDualCast(normalized, modelState.grimoireModel, null, config);
+    const godzamokPlan = buildComboGodzamokPlan(normalized, modelState, { comboScore, highFrequencyClickPlan }, config);
+    const recoveryPlan = {
+      rebuildBuildings: godzamokPlan.rebuildAfter ? godzamokPlan.sellPlan
+        .filter((entry) => entry.protected !== true && safeNonNegative(entry.amount, 0) > 0)
+        .map((entry) => ({
+          buildingId: entry.buildingId,
+          buildingName: entry.buildingName,
+          amount: entry.amount,
+          reason: "restore_after_godzamok_combo"
+        })) : [],
+      restoreWizardTowers: towerDualCastPlan.possible === true && towerDualCastPlan.restoreAfter === true ? {
+        buildingId: 7,
+        buildingName: "Wizard tower",
+        amount: towerDualCastPlan.wizardTowersToSell,
+        reason: "restore_after_dual_cast"
+      } : null,
+      stopClicker: highFrequencyClickPlan.shouldClick,
+      verifyStateAfter: true
+    };
+
+    towerDualCastPlan.recoveryPlan = recoveryPlan.restoreWizardTowers;
+    return {
+      unlocked: Boolean(modelState.grimoireModel.unlocked || modelState.pantheonModel.unlocked || activeBuffs.length),
+      mode: automationState.mode || "idle",
+      phase: existing.phase || automationState.comboPhase || "OBSERVING",
+      armed: existing.armed === true || automationState.comboArmed === true,
+      active: existing.active === true || ["CASTING_FTHOF", "DUALCAST_TOWER_SELL", "CASTING_SECOND_FTHOF", "GODZAMOK_SELL", "CLICK_BURST", "RECOVERY"].includes(existing.phase || automationState.comboPhase),
+      abortReason: existing.abortReason || automationState.comboAbortReason || null,
+      comboScore,
+      comboTier,
+      activeBuffSummary: activeBuffs.map((buff) => ({
+        name: buff.name,
+        type: buff.type,
+        multiplier: buff.multiplier,
+        remainingTime: buff.remainingTime,
+        affects: normalizeArray(buff.affects)
+      })),
+      activeBuffFlags,
+      cpsMultiplier,
+      clickMultiplier,
+      shortestPositiveBuffRemaining,
+      burstWindowSeconds,
+      fthofPlan,
+      towerDualCastPlan,
+      godzamokPlan,
+      highFrequencyClickPlan,
+      recoveryPlan,
+      lastComboLedgerEntryId: existing.lastComboLedgerEntryId || null,
+      lastComboResult: existing.lastComboResult || null
+    };
+  }
+
+  function classifyComboBuff(buff) {
+    const name = String(buff && buff.name || "");
+    return {
+      frenzy: /^frenzy$/i.test(name),
+      clickFrenzy: /click frenzy/i.test(name),
+      buildingSpecial: /building special|high-five|congregation|luxuriant harvest|ore vein|oiled-up|juicy profits|fervent adoration|manabloom|delicious lifeforms|breakthrough|righteous cataclysm|golden ages|extra cycles|solar flare|winning streak|macrocosm|refactoring|cosmic nursery|brainstorm/i.test(name),
+      elderFrenzy: /elder frenzy/i.test(name),
+      dragonHarvest: /dragon harvest/i.test(name),
+      dragonflight: /dragonflight/i.test(name),
+      clot: /^clot$/i.test(name),
+      cursedFinger: /cursed finger/i.test(name),
+      godzamok: /devastation|godzamok/i.test(name)
+    };
+  }
+
+  function isPositiveComboBuff(buff) {
+    const flags = buff.flags || classifyComboBuff(buff);
+    if (flags.clot || flags.cursedFinger) return false;
+    if (buff.isNegative === true) return false;
+    return safeNonNegative(buff.remainingTime, 0) > 0 && (
+      buff.isPositive === true ||
+      multiplierOrOne(buff.multiplier) >= 1 ||
+      flags.frenzy ||
+      flags.clickFrenzy ||
+      flags.buildingSpecial ||
+      flags.elderFrenzy ||
+      flags.dragonHarvest ||
+      flags.dragonflight ||
+      flags.godzamok
+    );
+  }
+
+  function computeComboScore(flags) {
+    let score = 0;
+    if (flags.frenzy) score += 40;
+    if (flags.buildingSpecial) score += 120;
+    if (flags.dragonHarvest) score += 160;
+    if (flags.dragonflight) score += 240;
+    if (flags.clickFrenzy) score += 350;
+    if (flags.elderFrenzy) score += 600;
+    if (flags.godzamok) score += 200;
+    if (flags.clickFrenzy && flags.frenzy) score += 150;
+    if (flags.clickFrenzy && flags.buildingSpecial) score += 250;
+    if (flags.clickFrenzy && flags.dragonHarvest) score += 300;
+    if (flags.clickFrenzy && flags.dragonflight) score += 350;
+    if (flags.elderFrenzy && flags.clickFrenzy) score += 800;
+    if (flags.frenzy && flags.buildingSpecial && flags.clickFrenzy) score += 500;
+    if (flags.clot) score -= 200;
+    if (flags.cursedFinger) score -= 200;
+    return score;
+  }
+
+  function computeComboTier(score) {
+    if (score < 100) return "none";
+    if (score < 250) return "minor";
+    if (score < 500) return "good";
+    if (score < 1000) return "major";
+    return "god_combo";
+  }
+
+  function inferClickBurstTriggerReason(flags) {
+    if (flags.clickFrenzy) return "click_frenzy_active";
+    if (flags.dragonflight) return "dragonflight_active";
+    if (flags.elderFrenzy) return "elder_frenzy_active";
+    if (flags.godzamok) return "godzamok_active";
+    return "combo_score_execute_threshold";
+  }
+
+  function buildFtHoFComboPlan(normalized, grimoireModel, activeBuffFlags, comboScore, config, diagnostics) {
+    const predicted = grimoireModel.predictedSpellOutcomes || {};
+    const nextPrediction = predicted.nextFtHoFPrediction || normalizePredictedOutcome(predicted.nextFtHoF, predicted.nextFtHoFBackfire, 1);
+    const secondPrediction = predicted.secondFtHoFPrediction || normalizePredictedOutcome(predicted.secondFtHoF, predicted.secondFtHoFBackfire, 2);
+    const confidence = predicted.confidence || "unknown";
+    const riskFlags = unique(normalizeArray(predicted.warnings).concat(normalizeArray(predicted.riskFlags)));
+    const valuableNext = nextPrediction && ["S", "A"].includes(nextPrediction.valueTier);
+    const canTrust = confidence === "exact" || confidence === "high";
+    const canCast = grimoireModel.currentMagic >= safeNonNegative(grimoireModel.spellCosts.forceTheHandOfFate, Infinity);
+    const hasComboContext = comboScore >= safeNonNegative(config.comboMinimumScoreToExecute, 500) ||
+      (nextPrediction && nextPrediction.outcome === "Click Frenzy" && (activeBuffFlags.frenzy || activeBuffFlags.buildingSpecial));
+    let reason = "prediction_not_trusted";
+    if (!grimoireModel.unlocked) reason = "grimoire_locked";
+    else if (!canCast) reason = "insufficient_magic";
+    else if (!canTrust) reason = "prediction_confidence_unknown";
+    else if (predicted.nextFtHoFBackfire === true) reason = "predicted_backfire";
+    else if (!valuableNext) reason = "predicted_outcome_not_combo_valuable";
+    else if (!hasComboContext) reason = "combo_score_below_execute_threshold";
+    else if (activeBuffFlags.cursedFinger) reason = "cursed_finger_active";
+    else reason = "valuable_fthof_window";
+    if (!canTrust && diagnostics && !normalizeArray(diagnostics.modelWarnings).includes("FtHoF prediction is not exact; automatic casting remains blocked")) {
+      diagnostics.modelWarnings.push("FtHoF prediction is not exact; automatic casting remains blocked");
+    }
+    return {
+      canPredict: predicted.confidence !== "unknown" && predicted.nextFtHoF != null,
+      predictionConfidence: confidence,
+      nextOutcome: predicted.nextFtHoF || null,
+      nextBackfire: predicted.nextFtHoFBackfire === true,
+      secondOutcome: predicted.secondFtHoF || null,
+      secondBackfire: predicted.secondFtHoFBackfire === true,
+      bestSeasonVariant: predicted.seasonVariants && predicted.seasonVariants[0] ? predicted.seasonVariants[0] : null,
+      shouldCastNow: reason === "valuable_fthof_window",
+      shouldDualCast: secondPrediction && ["S", "A"].includes(secondPrediction.valueTier) && canTrust && reason === "valuable_fthof_window",
+      expectedValue: nextPrediction ? scoreFtHoFOutcomeValue(nextPrediction, normalized.math.baseCps, comboScore) : 0,
+      riskFlags,
+      reason
+    };
+  }
+
+  function predictForceTheHandOfFate(input, options) {
+    const safeInput = isPlainObject(input) ? input : {};
+    const safeOptions = isPlainObject(options) ? options : {};
+    const warnings = [];
+    const riskFlags = [];
+    const baseOutput = {
+      canPredict: false,
+      confidence: "unknown",
+      predictionVersion: "fthof-exact-v2",
+      reason: "missing_required_prediction_inputs",
+      warnings,
+      next: null,
+      second: null,
+      seasonVariants: [],
+      riskFlags
+    };
+
+    if (!safeInput.seed) {
+      warnings.push("missing_seed");
+      return baseOutput;
+    }
+    if (!Number.isFinite(Number(safeInput.totalSpellsCast))) {
+      warnings.push("missing_total_spells_cast");
+      return baseOutput;
+    }
+
+    const exactOutcomes = normalizeArray(safeOptions.__testOnlyExactFtHoFOutcomes || safeInput.__testOnlyExactFtHoFOutcomes);
+    if (exactOutcomes.length) {
+      const next = normalizePredictedOutcome(exactOutcomes[0], exactOutcomes[0] && exactOutcomes[0].backfire, 1);
+      const second = exactOutcomes.length > 1 ? normalizePredictedOutcome(exactOutcomes[1], exactOutcomes[1] && exactOutcomes[1].backfire, 2) : null;
+      if (next && next.backfire) riskFlags.push(RISK_FLAGS.spellBackfireRisk);
+      return {
+        canPredict: Boolean(next),
+        confidence: "exact",
+        predictionVersion: "fthof-exact-v2.__testOnlyExactFtHoFOutcomes",
+        reason: next ? "__testOnlyExactFtHoFOutcomes_supplied" : "deterministic_outcome_missing",
+        warnings,
+        next,
+        second,
+        seasonVariants: normalizeArray(safeOptions.seasonVariants || safeInput.seasonVariants),
+        riskFlags
+      };
+    }
+
+    const requiredNumberFields = [
+      ["goldenCookiesOnScreen", "missing_golden_cookies_on_screen"],
+      ["wrathCookiesOnScreen", "missing_wrath_cookies_on_screen"],
+      ["currentMagic", "missing_current_magic"],
+      ["maxMagic", "missing_max_magic"],
+      ["wizardTowerCount", "missing_wizard_tower_count"],
+      ["wizardTowerLevel", "missing_wizard_tower_level"],
+      ["fthofCost", "missing_fthof_cost"]
+    ];
+    requiredNumberFields.forEach(([field, warning]) => {
+      if (!Number.isFinite(Number(safeInput[field]))) warnings.push(warning);
+    });
+    if (safeInput.currentSeason === null || safeInput.currentSeason === undefined) warnings.push("missing_current_season");
+    if (warnings.length) return Object.assign(baseOutput, { warnings });
+
+    const next = simulateFtHoFCastAtOffset(safeInput, Math.floor(Number(safeInput.totalSpellsCast)), 1);
+    const second = simulateFtHoFCastAtOffset(safeInput, Math.floor(Number(safeInput.totalSpellsCast)) + 1, 2);
+    if (next && next.backfire) riskFlags.push(RISK_FLAGS.spellBackfireRisk);
+    if (second && second.backfire) riskFlags.push("second_spell_backfire_risk");
+    const seasonVariants = buildFtHoFSeasonVariants(safeInput);
+    return {
+      canPredict: Boolean(next),
+      confidence: next ? "exact" : "unknown",
+      predictionVersion: "fthof-exact-v2.cookie-clicker-2.052",
+      reason: next ? "exact_cookie_clicker_grimoire_algorithm" : "prediction_failed",
+      warnings,
+      next,
+      second,
+      seasonVariants,
+      riskFlags: unique(riskFlags)
+    };
+  }
+
+  function buildFtHoFSeasonVariants(input) {
+    return FTHOF_SEASONS.map((season) => {
+      const variantInput = Object.assign({}, input, { currentSeason: season });
+      const next = simulateFtHoFCastAtOffset(variantInput, Math.floor(Number(input.totalSpellsCast)), 1);
+      const second = simulateFtHoFCastAtOffset(variantInput, Math.floor(Number(input.totalSpellsCast)) + 1, 2);
+      return {
+        season: season || "none",
+        nextOutcome: next ? next.outcome : null,
+        nextBackfire: next ? next.backfire : null,
+        secondOutcome: second ? second.outcome : null,
+        secondBackfire: second ? second.backfire : null
+      };
+    });
+  }
+
+  function simulateFtHoFCastAtOffset(input, spellOffset, outputOffset) {
+    const random = createCookieClickerSeededRandom(`${String(input.seed)}/${spellOffset}`);
+    const failChance = computeFtHoFFailChance(input);
+    const failRoll = random();
+    const backfire = failRoll >= 1 - failChance;
+    // Cookie Clicker constructs the shimmer before assigning its forced result.
+    // The golden shimmer init consumes season sprite RNG, then x/y position RNG.
+    consumeFtHoFShimmerInitRandoms(random, input.currentSeason);
+    const internalOutcome = backfire
+      ? simulateFtHoFBackfireOutcome(random)
+      : simulateFtHoFSuccessOutcome(random, input);
+    const outcome = mapFtHoFInternalOutcome(internalOutcome);
+    return normalizePredictedOutcome({
+      outcome,
+      backfire,
+      probability: backfire ? failChance : 1 - failChance,
+      isNegative: backfire || /ruin|clot|cursed finger/i.test(outcome)
+    }, backfire, outputOffset);
+  }
+
+  function computeFtHoFFailChance(input) {
+    let failChance = 0.15;
+    if (input.diminishIneptitudeActive === true || input.magicAdeptActive === true) failChance *= 0.1;
+    if (input.magicIneptActive === true) failChance *= 5;
+    const supremeIntellectAuraMult = safeNonNegative(input.supremeIntellectAuraMult, input.supremeIntellectActive === true ? 1 : 0);
+    failChance *= 1 + 0.1 * supremeIntellectAuraMult;
+    const shimmerCount = safeNonNegative(input.goldenCookiesOnScreen, 0) + safeNonNegative(input.wrathCookiesOnScreen, 0);
+    failChance += 0.15 * shimmerCount;
+    return clamp01(failChance);
+  }
+
+  function consumeFtHoFShimmerInitRandoms(random, season) {
+    const normalizedSeason = String(season || "").toLowerCase();
+    if (["valentines", "fools", "easter", "halloween"].includes(normalizedSeason)) random();
+    random();
+    random();
+  }
+
+  function simulateFtHoFSuccessOutcome(random, input) {
+    const choices = ["frenzy", "multiply cookies"];
+    if (input.dragonflightActive !== true) choices.push("click frenzy");
+    if (random() < 0.1) choices.push("cookie storm", "cookie storm", "blab");
+    if (safeNonNegative(input.buildingsOwned, 0) >= 10 && random() < 0.25) choices.push("building special");
+    if (random() < 0.15) return "cookie storm drop";
+    if (random() < 0.0001) choices.push("free sugar lump");
+    return chooseDeterministic(choices, random);
+  }
+
+  function simulateFtHoFBackfireOutcome(random) {
+    let choices = ["clot", "ruin cookies"];
+    if (random() < 0.1) choices.push("cursed finger", "blood frenzy");
+    if (random() < 0.003) choices.push("free sugar lump");
+    if (random() < 0.1) choices = ["blab"];
+    return chooseDeterministic(choices, random);
+  }
+
+  function chooseDeterministic(values, random) {
+    return values[Math.floor(random() * values.length)];
+  }
+
+  function mapFtHoFInternalOutcome(outcome) {
+    const text = String(outcome || "").toLowerCase();
+    if (text === "frenzy") return "Frenzy";
+    if (text === "multiply cookies") return "Lucky";
+    if (text === "click frenzy") return "Click Frenzy";
+    if (text === "cookie storm" || text === "cookie storm drop") return "Cookie Storm";
+    if (text === "cookie chain" || text === "chain cookie") return "Cookie Chain";
+    if (text === "building special") return "Building Special";
+    if (text === "blab") return "Blab";
+    if (text === "ruin cookies") return "Ruin";
+    if (text === "clot") return "Clot";
+    if (text === "blood frenzy") return "Elder Frenzy";
+    if (text === "cursed finger") return "Cursed Finger";
+    if (text === "free sugar lump") return "Free Sugar Lump";
+    return outcome || "Unknown";
+  }
+
+  function createCookieClickerSeededRandom(seed) {
+    const width = 256;
+    const chunks = 6;
+    const digits = 52;
+    const startDenominator = Math.pow(width, chunks);
+    const significance = Math.pow(2, digits);
+    const overflow = significance * 2;
+    const mask = width - 1;
+
+    function toStringFromCodes(values) {
+      return String.fromCharCode.apply(0, values);
+    }
+
+    function mixKey(seedValue, key) {
+      let smear;
+      const stringSeed = `${seedValue}`;
+      for (let index = 0; index < stringSeed.length;) {
+        key[mask & index] = mask & ((smear ^= 19 * key[mask & index]) + stringSeed.charCodeAt(index++));
+      }
+      return toStringFromCodes(key);
+    }
+
+    function Arc4(key) {
+      let keyLength = key.length;
+      let index = 0;
+      let j = this.i = this.j = 0;
+      const s = this.S = [];
+      let t;
+      if (!keyLength) key = [keyLength++];
+      while (index < width) s[index] = index++;
+      for (index = 0; index < width; index += 1) {
+        t = s[index];
+        j = mask & (j + key[index % keyLength] + t);
+        s[index] = s[j];
+        s[j] = t;
+      }
+      this.g = function arc4Get(count) {
+        let value = 0;
+        let i = this.i;
+        let jLocal = this.j;
+        const state = this.S;
+        let temp;
+        while (count--) {
+          i = mask & (i + 1);
+          temp = state[i];
+          jLocal = mask & (jLocal + temp);
+          state[i] = state[jLocal];
+          state[jLocal] = temp;
+          value = value * width + state[mask & (state[i] + state[jLocal])];
+        }
+        this.i = i;
+        this.j = jLocal;
+        return value;
+      };
+      this.g(width);
+    }
+
+    const key = [];
+    mixKey(seed, key);
+    const arc4 = new Arc4(key);
+    return function seededRandom() {
+      let number = arc4.g(chunks);
+      let denominator = startDenominator;
+      let extra = 0;
+      while (number < significance) {
+        number = (number + extra) * width;
+        denominator *= width;
+        extra = arc4.g(1);
+      }
+      while (number >= overflow) {
+        number /= 2;
+        denominator /= 2;
+        extra >>>= 1;
+      }
+      return (number + extra) / denominator;
+    };
+  }
+
+  function normalizePredictedOutcome(outcomeValue, backfireValue, offset) {
+    if (outcomeValue == null) return null;
+    const source = typeof outcomeValue === "string" ? { outcome: outcomeValue } : isPlainObject(outcomeValue) ? outcomeValue : {};
+    const outcome = source.outcome || source.name || source.effect || null;
+    if (!outcome) return null;
+    const backfire = source.backfire === true || backfireValue === true;
+    const valueTier = mapFtHoFValueTier(outcome, backfire, source.isNegative);
+    return {
+      offset,
+      outcome,
+      backfire,
+      probability: numberOrNull(source.probability) == null ? null : safeNumber(source.probability, null),
+      isClickBuff: /click frenzy|dragonflight/i.test(outcome),
+      isCpsBuff: /elder frenzy|dragon harvest|building special/i.test(outcome) || /^frenzy$/i.test(outcome),
+      isNegative: backfire || source.isNegative === true || /ruin|clot/i.test(outcome),
+      valueTier
+    };
+  }
+
+  function mapFtHoFValueTier(outcome, backfire, isNegative) {
+    const text = String(outcome || "");
+    if (/click frenzy/i.test(text)) return "S";
+    if (/elder frenzy/i.test(text)) return "S";
+    if (/dragonflight/i.test(text)) return "S";
+    if (/building special/i.test(text)) return "A";
+    if (/frenzy/i.test(text)) return "B";
+    if (/lucky/i.test(text)) return "C";
+    if (/cookie storm/i.test(text)) return "B";
+    if (/cookie chain/i.test(text)) return "B";
+    if (/blab/i.test(text)) return "junk";
+    if (/ruin/i.test(text)) return "bad";
+    if (/clot/i.test(text)) return "bad";
+    if (/cursed finger/i.test(text)) return "bad";
+    if (/free sugar lump/i.test(text)) return "S";
+    if (backfire || isNegative === true) return "bad";
+    return "unknown";
+  }
+
+  function scoreFtHoFOutcomeValue(prediction, baseCps, comboScore) {
+    if (!prediction) return 0;
+    const tierValue = { S: 1000, A: 700, B: 300, C: 100, unknown: 25, bad: -500 };
+    return safeNonNegative(baseCps, 0) * (tierValue[prediction.valueTier] || 0) / 100 + safeNonNegative(comboScore, 0);
+  }
+
+  function computeWizardTowerMaxMagic(input) {
+    const towerCount = Math.max(safeNonNegative(input && input.wizardTowerCount, 0), 1);
+    const towerLevel = Math.max(safeNonNegative(input && input.wizardTowerLevel, 0), 1);
+    return Math.floor(4 + Math.pow(towerCount, 0.6) + Math.log((towerCount + (towerLevel - 1) * 10) / 15 + 1) * 15);
+  }
+
+  function computeFtHoFCost(input) {
+    const maxMagic = safeNonNegative(input && input.maxMagic, null);
+    if (maxMagic == null) return null;
+    const supremeIntellectAuraMult = safeNonNegative(input && input.supremeIntellectAuraMult, input && input.supremeIntellectActive === true ? 1 : 0);
+    return Math.floor((10 + maxMagic * 0.6) * (1 - 0.1 * supremeIntellectAuraMult));
+  }
+
+  function planWizardTowerDualCast(normalized, grimoireModel, comboModel, config) {
+    const currentWizardTowers = safeNonNegative(grimoireModel.wizardTowerCount, 0);
+    const currentMagic = safeNonNegative(grimoireModel.currentMagic, 0);
+    const towerLevel = safeNonNegative(grimoireModel.wizardTowerLevel, 0);
+    const supremeIntellectAuraMult = safeNonNegative(grimoireModel.supremeIntellectAuraMult, 0);
+    const exactMaxMagicBefore = computeWizardTowerMaxMagic({ wizardTowerCount: currentWizardTowers, wizardTowerLevel: towerLevel });
+    const maxMagicBefore = safeNonNegative(grimoireModel.maxMagic, exactMaxMagicBefore);
+    const firstCastCost = safeNonNegative(
+      grimoireModel.spellCosts && grimoireModel.spellCosts.forceTheHandOfFate,
+      computeFtHoFCost({ maxMagic: maxMagicBefore, supremeIntellectAuraMult })
+    );
+    const minKeep = Math.max(0, Math.floor(safeNonNegative(config.wizardTowerMinKeep, 1)));
+    const maxSell = Math.max(0, Math.floor(safeNonNegative(config.wizardTowerMaxSellForDualCast, 1000)));
+    const basePlan = {
+      possible: false,
+      currentWizardTowers,
+      targetWizardTowersAfterSell: null,
+      wizardTowersToSell: null,
+      currentMagic,
+      maxMagicBefore,
+      maxMagicAfter: null,
+      firstCastCost,
+      secondCastCostAfterSell: null,
+      restoreAfter: config.wizardTowerRestoreAfterDualCast === true,
+      riskFlags: [],
+      reason: null
+    };
+    if (!grimoireModel.unlocked) return Object.assign(basePlan, { reason: "grimoire_locked" });
+    if (firstCastCost == null || currentMagic < firstCastCost) return Object.assign(basePlan, { reason: "insufficient_magic_for_first_cast" });
+    if (currentWizardTowers <= minKeep) return Object.assign(basePlan, { reason: "wizardTowerMinKeep" });
+    const remainingMagic = currentMagic - firstCastCost;
+    const maximumSellAmount = Math.min(maxSell, Math.max(0, currentWizardTowers - minKeep));
+    for (let sellAmount = 1; sellAmount <= maximumSellAmount; sellAmount += 1) {
+      const targetCount = currentWizardTowers - sellAmount;
+      if (sellAmount > maxSell) continue;
+      const maxMagicAfter = computeWizardTowerMaxMagic({ wizardTowerCount: targetCount, wizardTowerLevel: towerLevel });
+      const secondCost = computeFtHoFCost({ maxMagic: maxMagicAfter, supremeIntellectAuraMult });
+      if (maxMagicAfter == null || secondCost == null) continue;
+      if (secondCost <= remainingMagic) {
+        return Object.assign(basePlan, {
+          possible: true,
+          targetWizardTowersAfterSell: targetCount,
+          wizardTowersToSell: sellAmount,
+          maxMagicAfter,
+          secondCastCostAfterSell: secondCost,
+          magicRemainingAfterFirstCast: remainingMagic,
+          reason: "lower max magic for second FtHoF"
+        });
+      }
+    }
+    return Object.assign(basePlan, { reason: "no_target_count_allows_second_cast" });
+  }
+
+  function buildComboGodzamokPlan(normalized, modelState, comboContext, config) {
+    const godzamokState = modelState.pantheonModel.godzamokState || {};
+    const counts = modelState.buildingModel.buildingCounts || [];
+    const contributions = modelState.buildingModel.buildingCpsContribution || [];
+    const sellValues = modelState.buildingModel.buildingSellValues || [];
+    const prices = modelState.priceModel.realBuildingCost || [];
+    const topContributionIds = contributions
+      .map((value, buildingId) => ({ buildingId, value: safeNonNegative(value, 0) }))
+      .sort((left, right) => right.value - left.value)
+      .slice(0, 3)
+      .map((entry) => entry.buildingId);
+    const whitelist = normalizeArray(getPath(normalized.states, ["automationState", "godzamokSellWhitelist"]))
+      .map((value) => Number(value))
+      .filter((value) => Number.isFinite(value));
+    let remainingSellCap = Math.max(0, Math.floor(safeNonNegative(config.godzamokMaxTotalBuildingsSold, 600)));
+    const sellPlan = [];
+    for (let buildingId = 0; buildingId < Math.min(DEFAULT_BUILDING_SLOT_COUNT, counts.length || DEFAULT_BUILDING_SLOT_COUNT); buildingId += 1) {
+      const countBefore = safeNonNegative(counts[buildingId], null);
+      const cpsContribution = safeNonNegative(contributions[buildingId], null);
+      const estimatedSellValue = safeNonNegative(sellValues[buildingId], null);
+      const protectedReason = getGodzamokProtectionReason(buildingId, countBefore, cpsContribution, estimatedSellValue, topContributionIds, whitelist, config);
+      const maxRequested = Math.max(0, Math.floor(safeNonNegative(config.godzamokDefaultSellAmount, 100)));
+      const amount = protectedReason ? 0 : Math.min(maxRequested, Math.max(0, Math.floor(countBefore || 0) - 1), remainingSellCap);
+      if (!protectedReason) remainingSellCap = Math.max(0, remainingSellCap - amount);
+      sellPlan.push({
+        buildingId,
+        buildingName: BUILDING_NAMES[buildingId],
+        amount,
+        countBefore,
+        countAfterSell: countBefore == null ? null : Math.max(0, countBefore - amount),
+        cpsContribution,
+        estimatedSellValue: estimatedSellValue == null ? null : estimatedSellValue * amount,
+        estimatedBuyBackCost: estimateComboBuyBackCost(prices[buildingId], amount),
+        protected: Boolean(protectedReason),
+        protectionReason: protectedReason
+      });
+    }
+    const executableEntries = sellPlan.filter((entry) => entry.protected !== true && safeNonNegative(entry.amount, 0) > 0);
+    const totalBuildingsToSell = sum(executableEntries.map((entry) => entry.amount));
+    const totalCpsContributionSold = sum(executableEntries.map((entry) => {
+      const count = Math.max(1, safeNonNegative(entry.countBefore, 1));
+      return safeNonNegative(entry.cpsContribution, 0) * safeNonNegative(entry.amount, 0) / count;
+    }));
+    const clickBurstActive = comboContext.highFrequencyClickPlan && comboContext.highFrequencyClickPlan.shouldClick === true;
+    const scoreReady = safeNonNegative(comboContext.comboScore, 0) >= safeNonNegative(config.comboMinimumScoreToExecute, 500);
+    let reason = "ready";
+    if (godzamokState.isSlotted !== true) reason = "godzamok_not_slotted";
+    else if (!clickBurstActive) reason = "no_click_burst_window";
+    else if (!scoreReady) reason = "combo_score_below_execute_threshold";
+    else if (!executableEntries.length) reason = "no_safe_buildings_to_sell";
+    else if (totalBuildingsToSell > safeNonNegative(config.godzamokMaxTotalBuildingsSold, 600)) reason = "godzamokMaxTotalBuildingsSold";
+    else if (totalCpsContributionSold > safeNonNegative(config.godzamokMaxTotalCpsContributionSold, 0.20)) reason = "godzamokMaxTotalCpsContributionSold";
+    return {
+      possible: reason === "ready",
+      isSlotted: godzamokState.isSlotted === true,
+      slot: godzamokState.slot || null,
+      sellPlan,
+      totalBuildingsToSell,
+      totalCpsContributionSold,
+      expectedClickGain: estimateGodzamokClickGain(godzamokState, totalBuildingsToSell, normalized, comboContext),
+      rebuildAfter: config.godzamokRebuildAfterBurst === true,
+      riskFlags: executableEntries.length ? [RISK_FLAGS.godzamokSellRisk] : [],
+      reason
+    };
+  }
+
+  function getGodzamokProtectionReason(buildingId, countBefore, cpsContribution, estimatedSellValue, topContributionIds, whitelist, config) {
+    if (GODZAMOK_NEVER_SELL_BUILDING_IDS.includes(buildingId)) return "never_sell_key_building";
+    if (buildingId === 7) return "wizard_tower_reserved_for_dual_cast";
+    if (buildingId === 6) return "temple_protected";
+    if (topContributionIds.includes(buildingId)) return "top_3_cps_contribution";
+    if (countBefore == null || estimatedSellValue == null) return "missing_count_or_sell_value";
+    if (countBefore <= 1) return "would_bring_count_below_1";
+    if (safeNonNegative(cpsContribution, 0) > safeNonNegative(config.godzamokMaxCpsContributionPerSoldBuilding, 0.05)) return "cps_contribution_too_high";
+    if (!GODZAMOK_DEFAULT_SELL_BUILDING_IDS.includes(buildingId) && !whitelist.includes(buildingId)) return "not_in_godzamok_default_sell_list";
+    return null;
+  }
+
+  function estimateComboBuyBackCost(currentPrice, amount) {
+    const safeAmount = Math.max(0, Math.floor(safeNonNegative(amount, 0)));
+    if (!safeAmount) return 0;
+    return extractCost(calculateBuildingBulkCost(safeNonNegative(currentPrice, 0), safeAmount, BUILDING_PRICE_GROWTH));
+  }
+
+  function estimateGodzamokClickGain(godzamokState, totalBuildingsToSell, normalized, comboContext) {
+    const slotRate = godzamokState.slot === "diamond" ? 0.01 : godzamokState.slot === "ruby" ? 0.005 : godzamokState.slot === "jade" ? 0.0025 : 0;
+    const duration = safeNonNegative(getPath(comboContext, ["highFrequencyClickPlan", "durationSeconds"]), 0);
+    const cps = safeNonNegative(getPath(comboContext, ["highFrequencyClickPlan", "clicksPerSecond"]), 0);
+    const clickValue = safeNonNegative(normalized.math.cookiesPerClick, 0);
+    return totalBuildingsToSell * slotRate * clickValue * cps * duration;
   }
 
   function buildSugarLumpModel(normalized, economyModel, buildingModel, gardenModel, grimoireModel, pantheonModel, stockMarketModel, config, diagnostics) {
@@ -1326,6 +2077,7 @@
       garden: clonePlain(modelState.gardenModel),
       stockLoan: clonePlain(modelState.stockMarketModel.loans),
       dragonAura: clonePlain(modelState.dragonModel.dragonAuras),
+      comboOrchestration: clonePlain(modelState.comboOrchestrationModel),
       sugarLump: clonePlain(modelState.sugarLumpModel),
       season: clonePlain(modelState.seasonModel),
       ascension: clonePlain(modelState.ascensionModel),
@@ -2110,6 +2862,7 @@
 
   function generateComboCandidates(normalized, modelState, config) {
     const candidates = [];
+    const comboModel = modelState.comboOrchestrationModel || {};
     modelState.shimmerModel.shimmersOnScreen.forEach((shimmer) => {
       candidates.push(createComboCandidate(
         `combo:click-shimmer:${shimmer.id}`,
@@ -2122,30 +2875,16 @@
         shimmer.riskFlags
       ));
     });
-    if (modelState.grimoireModel.forceTheHandOfFate.timeToCast < Infinity) {
-      candidates.push(createComboCandidate(
-        "combo:cast:fthof",
-        "cast_spell",
-        { spellName: "forceTheHandOfFate" },
-        modelState.grimoireModel.forceTheHandOfFate.spellCookieValue + modelState.grimoireModel.forceTheHandOfFate.comboAlignmentValue,
-        modelState.grimoireModel.spellCosts.forceTheHandOfFate || 0,
-        "Force the Hand of Fate can add spell cookie or combo alignment value.",
-        modelState.grimoireModel.predictedSpellOutcomes.confidence,
-        modelState.grimoireModel.riskFlags
-      ));
-    }
-    modelState.pantheonModel.godzamokState.recommendedSellPlan.slice(0, 8).forEach((plan) => {
-      candidates.push(createComboCandidate(
-        `combo:godzamok:${plan.building}`,
-        "sell_buildings_for_godzamok",
-        plan,
-        plan.netValue,
-        plan.buyBackCost,
-        plan.reason,
-        plan.confidence,
-        plan.riskFlags
-      ));
-    });
+    const fthofCandidate = createFtHoFCandidate(normalized, modelState, config);
+    if (fthofCandidate) candidates.push(fthofCandidate);
+    const towerCandidate = createWizardTowerDualCastCandidate(normalized, modelState, config);
+    if (towerCandidate) candidates.push(towerCandidate);
+    const godzamokCandidate = createComboGodzamokCandidate(normalized, modelState, config);
+    if (godzamokCandidate) candidates.push(godzamokCandidate);
+    const clickBurstCandidate = createHighFrequencyClickCandidate(comboModel, config);
+    if (clickBurstCandidate) candidates.push(clickBurstCandidate);
+    const recoveryCandidate = createComboRecoveryCandidate(comboModel);
+    if (recoveryCandidate) candidates.push(recoveryCandidate);
     modelState.gardenModel.harvestTargets.forEach((target, index) => {
       candidates.push(createComboCandidate(
         `combo:garden-harvest:${index}:${safeId(target.plant)}`,
@@ -2183,6 +2922,200 @@
       ));
     }
     return candidates;
+  }
+
+  function createFtHoFCandidate(normalized, modelState, config) {
+    const grimoire = modelState.grimoireModel;
+    const combo = modelState.comboOrchestrationModel || {};
+    if (!grimoire || grimoire.unlocked !== true) return null;
+    const prediction = grimoire.predictedSpellOutcomes || {};
+    const nextPrediction = prediction.nextFtHoFPrediction || normalizePredictedOutcome(prediction.nextFtHoF, prediction.nextFtHoFBackfire, 1);
+    const expectedValue = safeNonNegative(getPath(combo, ["fthofPlan", "expectedValue"]), 0);
+    const candidate = createComboCandidate(
+      "combo:cast:fthof",
+      "cast_spell",
+      {
+        spellKey: "forceTheHandOfFate",
+        spellGameKey: "hand of fate",
+        spellDisplayName: "Force the Hand of Fate",
+        predictedOutcome: prediction.nextFtHoF || null,
+        predictedBackfire: prediction.nextFtHoFBackfire === true,
+        predictionConfidence: prediction.confidence || "unknown",
+        expectedValue,
+        castTiming: "blocked",
+        magicCost: grimoire.spellCosts.forceTheHandOfFate
+      },
+      expectedValue,
+      0,
+      "Force the Hand of Fate combo cast candidate is kept for exact-prediction diagnostics.",
+      prediction.confidence || "unknown",
+      unique(normalizeArray(grimoire.riskFlags).concat(normalizeArray(prediction.riskFlags)))
+    );
+    const blockedReason = getFtHoFCandidateBlockedReason(candidate, normalized, modelState, config, nextPrediction);
+    candidate.target.castTiming = blockedReason ? "blocked" : "now";
+    candidate.comboTier = combo.comboTier || null;
+    candidate.comboScore = safeNonNegative(combo.comboScore, 0);
+    candidate.predictionConfidence = prediction.confidence || "unknown";
+    candidate.predictedOutcome = prediction.nextFtHoF || null;
+    candidate.comboBlockedReason = blockedReason;
+    if (blockedReason) {
+      candidate.executable = false;
+      candidate.blockedReason = blockedReason;
+      candidate.riskFlags = unique(candidate.riskFlags.concat(RISK_FLAGS.automationSafetyBlock));
+    }
+    if (prediction.nextFtHoFBackfire === true) {
+      candidate.riskFlags = unique(candidate.riskFlags.concat(RISK_FLAGS.spellBackfireRisk));
+    }
+    return candidate;
+  }
+
+  function getFtHoFCandidateBlockedReason(candidate, normalized, modelState, config, nextPrediction) {
+    const automation = normalized.states.automationState || {};
+    const grimoire = modelState.grimoireModel;
+    const combo = modelState.comboOrchestrationModel || {};
+    const prediction = grimoire.predictedSpellOutcomes || {};
+    const confidence = prediction.confidence || "unknown";
+    const flags = combo.activeBuffFlags || {};
+    if (automation.autoSpellEnabled !== true) return "autoSpellEnabled=false";
+    if (config.allowFtHoFCast !== true && automation.allowFtHoFCast !== true) return "allowFtHoFCast=false";
+    if (grimoire.currentMagic < safeNonNegative(grimoire.spellCosts.forceTheHandOfFate, Infinity)) return "insufficient_magic";
+    if (!(confidence === "exact" || confidence === "high")) return "spell_prediction_not_trusted";
+    if (prediction.nextFtHoFBackfire === true || nextPrediction && nextPrediction.backfire === true) return "spell_backfire_blocked";
+    if (!nextPrediction || !["S", "A"].includes(nextPrediction.valueTier)) return "predicted_outcome_not_valuable";
+    const hasComboContext = safeNonNegative(combo.comboScore, 0) >= safeNonNegative(config.comboMinimumScoreToExecute, 500) ||
+      (nextPrediction.outcome === "Click Frenzy" && (flags.frenzy || flags.buildingSpecial));
+    if (!hasComboContext) return "combo_score_below_execute_threshold";
+    if (flags.cursedFinger) return "cursed_finger_active";
+    if (normalizeArray(candidate.riskFlags).includes(RISK_FLAGS.spellBackfireRisk)) return "spell_backfire_risk";
+    if (candidate.breaksHardReserve === true) return "breaks_hard_reserve";
+    return null;
+  }
+
+  function createWizardTowerDualCastCandidate(normalized, modelState, config) {
+    const plan = getPath(modelState, ["comboOrchestrationModel", "towerDualCastPlan"]);
+    if (!plan || plan.possible !== true) return null;
+    const prediction = getPath(modelState, ["grimoireModel", "predictedSpellOutcomes"]) || {};
+    const secondPrediction = prediction.secondFtHoFPrediction || normalizePredictedOutcome(prediction.secondFtHoF, prediction.secondFtHoFBackfire, 2);
+    const candidate = createComboCandidate(
+      "combo:sell-wizard-towers-for-dualcast",
+      "sell_wizard_towers_for_dualcast",
+      {
+        buildingId: 7,
+        buildingName: "Wizard tower",
+        sellAmount: plan.wizardTowersToSell,
+        targetCountAfterSell: plan.targetWizardTowersAfterSell,
+        restoreAfter: true,
+        reason: "lower max magic for second FtHoF"
+      },
+      scoreFtHoFOutcomeValue(secondPrediction, modelState.economyModel.baseCps, safeNonNegative(getPath(modelState, ["comboOrchestrationModel", "comboScore"]), 0)),
+      0,
+      "Wizard Tower sale can lower max magic for a second FtHoF cast.",
+      prediction.confidence || "unknown",
+      [RISK_FLAGS.godzamokSellRisk]
+    );
+    const phase = getPath(modelState, ["comboOrchestrationModel", "phase"]);
+    let blockedReason = null;
+    if (config.allowWizardTowerSellForDualCast !== true && getPath(normalized.states, ["automationState", "allowWizardTowerSellForDualCast"]) !== true) blockedReason = "allowWizardTowerSellForDualCast=false";
+    else if (config.allowFtHoFDualCast !== true && getPath(normalized.states, ["automationState", "allowFtHoFDualCast"]) !== true) blockedReason = "allowFtHoFDualCast=false";
+    else if (!["CASTING_FTHOF", "DUALCAST_TOWER_SELL", "CASTING_SECOND_FTHOF"].includes(phase) && plan.reason !== "lower max magic for second FtHoF") blockedReason = "dual_cast_phase_not_ready";
+    else if (safeNonNegative(plan.wizardTowersToSell, 0) <= 0) blockedReason = "invalid_building_amount";
+    else if (safeNonNegative(plan.targetWizardTowersAfterSell, 0) < safeNonNegative(config.wizardTowerMinKeep, 1)) blockedReason = "wizardTowerMinKeep";
+    else if (!secondPrediction || !["S", "A"].includes(secondPrediction.valueTier) || !["exact", "high"].includes(prediction.confidence)) blockedReason = "second_fthof_prediction_not_valuable";
+    else if (getPath(normalized.states, ["automationState", "buildingSellOperationActive"]) === true) blockedReason = "building_sell_operation_active";
+    candidate.comboBlockedReason = blockedReason;
+    if (blockedReason) {
+      candidate.executable = false;
+      candidate.blockedReason = blockedReason;
+      candidate.riskFlags = unique(candidate.riskFlags.concat(RISK_FLAGS.automationSafetyBlock));
+    }
+    return candidate;
+  }
+
+  function createComboGodzamokCandidate(normalized, modelState, config) {
+    const plan = getPath(modelState, ["comboOrchestrationModel", "godzamokPlan"]);
+    const clickPlan = getPath(modelState, ["comboOrchestrationModel", "highFrequencyClickPlan"]);
+    if (!plan) return null;
+    const executableSellPlan = normalizeArray(plan.sellPlan)
+      .filter((entry) => entry.protected !== true && safeNonNegative(entry.amount, 0) > 0)
+      .map((entry) => ({ buildingId: entry.buildingId, buildingName: entry.buildingName, amount: entry.amount }));
+    if (!executableSellPlan.length) return null;
+    const candidate = createComboCandidate(
+      "combo:godzamok:sell-plan",
+      "sell_buildings_for_godzamok",
+      {
+        sellPlan: executableSellPlan,
+        sellPlanDetails: plan.sellPlan,
+        rebuildAfter: true,
+        clickBurstDurationSeconds: safeNonNegative(clickPlan && clickPlan.durationSeconds, 0),
+        startClickBurst: true,
+        expectedClickGain: plan.expectedClickGain,
+        reason: plan.reason
+      },
+      plan.expectedClickGain,
+      sum(executableSellPlan.map((entry) => safeNonNegative(getPath(plan.sellPlan.find((item) => item.buildingId === entry.buildingId), ["estimatedBuyBackCost"]), 0))),
+      "Godzamok sell plan is available for combo burst diagnostics.",
+      "high",
+      [RISK_FLAGS.godzamokSellRisk]
+    );
+    let blockedReason = null;
+    if (plan.possible !== true) blockedReason = plan.reason || "godzamok_plan_not_possible";
+    else if (config.allowGodzamokSell !== true && getPath(normalized.states, ["automationState", "allowGodzamokSell"]) !== true) blockedReason = "allowGodzamokSell=false";
+    else if (config.allowComboBuildingQuantityActions !== true && getPath(normalized.states, ["automationState", "allowComboBuildingQuantityActions"]) !== true) blockedReason = "allowComboBuildingQuantityActions=false";
+    else if (config.godzamokProtectKeyBuildings !== true) blockedReason = "godzamokProtectKeyBuildings=false";
+    else if (plan.isSlotted !== true) blockedReason = "godzamok_not_slotted";
+    else if (!clickPlan || clickPlan.shouldClick !== true) blockedReason = "no_click_burst_window";
+    else if (getPath(normalized.states, ["automationState", "wizardTowerDualCastSaleActive"]) === true) blockedReason = "wizard_tower_dualcast_sale_active";
+    else if (normalizeArray(plan.sellPlan).some((entry) => entry.protected === true && executableSellPlan.some((sell) => sell.buildingId === entry.buildingId))) blockedReason = "protected_building_in_sell_plan";
+    else if (executableSellPlan.some((sell) => safeNonNegative(sell.amount, 0) > safeNonNegative(getPath(plan.sellPlan.find((entry) => entry.buildingId === sell.buildingId), ["countBefore"]), 0))) blockedReason = "insufficient_building_count";
+    candidate.comboBlockedReason = blockedReason;
+    if (blockedReason) {
+      candidate.executable = false;
+      candidate.blockedReason = blockedReason;
+      candidate.riskFlags = unique(candidate.riskFlags.concat(RISK_FLAGS.automationSafetyBlock));
+    }
+    return candidate;
+  }
+
+  function createHighFrequencyClickCandidate(comboModel, config) {
+    const plan = comboModel && comboModel.highFrequencyClickPlan;
+    if (!plan || plan.shouldClick !== true) return null;
+    const candidate = createComboCandidate(
+      "combo:high-frequency-click-burst",
+      "high_frequency_click_burst",
+      plan,
+      safeNonNegative(comboModel.comboScore, 0),
+      0,
+      "High-frequency click burst is bounded by combo duration and CPS caps.",
+      "high",
+      normalizeArray(plan.riskFlags)
+    );
+    if (config.allowHighFrequencyClickBurst !== true) {
+      candidate.executable = false;
+      candidate.blockedReason = "allowHighFrequencyClickBurst=false";
+      candidate.comboBlockedReason = "allowHighFrequencyClickBurst=false";
+      candidate.riskFlags = unique(candidate.riskFlags.concat(RISK_FLAGS.automationSafetyBlock));
+    }
+    return candidate;
+  }
+
+  function createComboRecoveryCandidate(comboModel) {
+    const plan = comboModel && comboModel.recoveryPlan;
+    if (!plan) return null;
+    if (!normalizeArray(plan.rebuildBuildings).length && !plan.restoreWizardTowers && plan.stopClicker !== true) return null;
+    const candidate = createComboCandidate(
+      "combo:recovery",
+      "combo_recovery",
+      plan,
+      0,
+      0,
+      "Combo recovery restores sold buildings and stops click burst after a combo.",
+      "high",
+      []
+    );
+    candidate.executable = false;
+    candidate.blockedReason = "recovery_runs_after_combo_actions";
+    candidate.comboBlockedReason = candidate.blockedReason;
+    return candidate;
   }
 
   function createComboCandidate(id, action, target, value, cost, reason, confidence, riskFlags) {
@@ -2443,6 +3376,12 @@
     const whitelist = new Set(normalizeArray(config.whitelistIds).concat(normalizeArray(automation.whitelistIds)));
     const manualOverride = config.manualOverride || automation.mode === "manual_override";
     const blockedReasons = [];
+    if (candidate.comboBlockedReason) {
+      candidate.executable = false;
+      candidate.blockedReason = candidate.comboBlockedReason;
+      candidate.riskFlags = unique(candidate.riskFlags.concat(RISK_FLAGS.automationSafetyBlock));
+      return;
+    }
     if (candidate.executable === false && candidate.blockedReason) blockedReasons.push(candidate.blockedReason);
     if (candidate.confidence === "unsafe" && !config.allowUnsafeExecution && !manualOverride && !whitelist.has(candidate.id)) {
       blockedReasons.push("unsafe confidence requires whitelist or manual_override");
@@ -2519,6 +3458,7 @@
       (candidate.action === "switch_dragon_aura" && safeNonNegative(candidate.cost, 0) > 0) ||
       (candidate.action === "take_stock_market_loan" && normalizeArray(candidate.riskFlags).includes(RISK_FLAGS.loanDebuffRisk)) ||
       candidate.action === "cast_spell" ||
+      candidate.action === "sell_wizard_towers_for_dualcast" ||
       candidate.action === "sell_buildings_for_godzamok";
     candidate.reserveReason = modelState.bankReserveModel.reason;
     candidate.reserveTarget = modelState.bankReserveModel.softReserve;
@@ -4994,11 +5934,11 @@
   function normalizeCastHistory(history) {
     const safeHistory = isPlainObject(history) ? history : {};
     return {
-      totalSpellsCast: safeNonNegative(safeHistory.totalSpellsCast, 0),
+      totalSpellsCast: safeNonNegative(safeHistory.totalSpellsCast, null),
       lastSpell: safeHistory.lastSpell || null,
       lastOutcome: safeHistory.lastOutcome || null,
       lastBackfire: safeHistory.lastBackfire === true,
-      spellsCastThisAscension: safeNonNegative(safeHistory.spellsCastThisAscension, 0)
+      spellsCastThisAscension: safeNonNegative(safeHistory.spellsCastThisAscension, null)
     };
   }
 
@@ -5515,7 +6455,14 @@
     RISK_FLAGS,
     DEFAULT_CONFIG,
     BUILDING_NAMES,
+    GODZAMOK_DEFAULT_SELL_BUILDING_IDS,
+    GODZAMOK_NEVER_SELL_BUILDING_IDS,
     buildMathModel,
+    buildComboOrchestrationModel,
+    predictForceTheHandOfFate,
+    computeWizardTowerMaxMagic,
+    computeFtHoFCost,
+    planWizardTowerDualCast,
     normalizeGameState,
     estimateTimeToAfford,
     buildIncomeProjectionSegments,

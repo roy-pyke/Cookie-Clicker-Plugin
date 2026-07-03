@@ -46,6 +46,7 @@ gameState = {
   ascensionState,
   priceModifierState,
   automationState,
+  comboOrchestrationState,
   candidateState,
   environmentState
 }
@@ -73,6 +74,7 @@ gameState = {
 | `ascensionState` | 飞升次数、prestige、当前可得 prestige、HC、永久槽、挑战模式、本轮时长 | 飞升时机和 heavenly upgrade 路线 |
 | `priceModifierState` | 全局/建筑/升级价格乘区、折扣、价格 debuff | 使用真实价格计算 ROI |
 | `automationState` | 脚本模式、点击器、自动 GC/购买/施法/wrinkler、最后决策、当前目标、安全规则 | 记录脚本自身行为，减少抖动和危险操作 |
+| `comboOrchestrationState` | 当前 combo 阶段、分数、buff 识别、FtHoF 预测、双施法、Godzamok、点击爆发和恢复计划 | 第三飞升主动玩法的规划与审计，不直接执行动作 |
 | `candidateState` | 购买、建筑、升级、链式、combo、等待候选和 best candidate | 决策层输入，不直接在原始状态上买 |
 | `environmentState` | 游戏版本、平台、mod、seed、当前时间、tick rate、debug | 兼容性、调试和预测型逻辑 |
 
@@ -259,6 +261,11 @@ godzamokState:
 unlocked
 wizardTowerCount
 wizardTowerLevel
+buildingsOwned
+supremeIntellectAuraMult
+supremeIntellectActive
+diminishIneptitudeActive
+magicIneptActive
 currentMagic
 maxMagic
 magicRegen
@@ -273,7 +280,10 @@ castHistory:
   totalSpellsCast, lastSpell, lastOutcome,
   lastBackfire, spellsCastThisAscension
 predictedSpellOutcomes:
-  nextFtHoF, nextFtHoFBackfire, secondFtHoF, confidence
+  nextFtHoF, nextFtHoFBackfire, secondFtHoF,
+  secondFtHoFBackfire, confidence, predictionVersion,
+  warnings, seasonVariants, nextFtHoFPrediction,
+  secondFtHoFPrediction, riskFlags
 lumpRefillState:
   canRefill, lastRefillTime, refillCooldownRemaining
 ```
@@ -400,6 +410,17 @@ autoGoldenCookieEnabled
 autoPurchaseEnabled
 autoSpellEnabled
 autoWrinklerEnabled
+comboAutomationEnabled
+comboPlanningEnabled
+comboManualArmRequired
+comboAutoExecuteEnabled
+allowFtHoFCast
+allowFtHoFDualCast
+allowWizardTowerSellForDualCast
+allowGodzamokSell
+allowComboBuildingQuantityActions
+allowHighFrequencyClickBurst
+comboAllowPartialRecovery
 lastDecisionTime
 lastPurchase:
   type, id, name, cost, expectedGain, reason
@@ -411,6 +432,54 @@ safetyRules:
   doNotCastBadSpells,
   doNotClickWrathDuringUnsafeState,
   doNotAscendAutomaticallyWithoutApproval
+```
+
+### `comboOrchestrationState`
+
+```text
+unlocked
+mode
+phase
+armed
+active
+abortReason
+activePlan:
+  id, createdAt, comboScore, comboTier, activeBuffSnapshot,
+  steps, recoveryPlan, abortReason
+activePlan.steps:
+  id, phase, action, target, required, status,
+  expectedSpellCountBeforeCast, expectedOutcome, expectedBackfire,
+  expectedPredictionConfidence, plannedPredictionOffset
+comboScore
+comboTier
+activeBuffSummary:
+  name, type, multiplier, remainingTime, affects
+activeBuffFlags:
+  frenzy, clickFrenzy, buildingSpecial, elderFrenzy,
+  dragonHarvest, dragonflight, clot, cursedFinger, godzamok
+cpsMultiplier
+clickMultiplier
+shortestPositiveBuffRemaining
+burstWindowSeconds
+fthofPlan:
+  canPredict, predictionConfidence, nextOutcome, nextBackfire,
+  secondOutcome, secondBackfire, bestSeasonVariant,
+  shouldCastNow, shouldDualCast, expectedValue, riskFlags, reason
+towerDualCastPlan:
+  possible, currentWizardTowers, targetWizardTowersAfterSell,
+  wizardTowersToSell, currentMagic, maxMagicBefore,
+  maxMagicAfter, firstCastCost, magicRemainingAfterFirstCast,
+  secondCastCostAfterSell, restoreAfter, riskFlags, reason
+godzamokPlan:
+  possible, isSlotted, slot, sellPlan,
+  totalBuildingsToSell, totalCpsContributionSold,
+  expectedClickGain, rebuildAfter, riskFlags, reason
+highFrequencyClickPlan:
+  shouldClick, clicksPerSecond, durationSeconds, triggerReason, riskFlags
+recoveryPlan:
+  rebuildBuildings, restoreWizardTowers, stopClicker, verifyStateAfter
+lastComboLedgerEntryId
+lastComboResult
 ```
 
 ### `candidateState`
@@ -439,6 +508,7 @@ gameVersion
 platform
 modded
 activeMods
+seed
 saveSeed
 currentTime
 tickRate

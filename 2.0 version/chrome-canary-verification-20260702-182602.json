@@ -1,0 +1,284 @@
+{
+  "backupFile": "cookie-clicker-save-backup-20260702-182602.txt",
+  "backupLength": 5413,
+  "canary": {
+    "browser": "Chrome Canary via CDP 9223",
+    "profile": "/tmp/cookie-clicker-canary-profile-20260702-182602"
+  },
+  "importResult": {
+    "out": true,
+    "before": {
+      "title": "0 块饼干 - Cookie Clicker",
+      "cookies": 0,
+      "saveTo": "CookieClickerGame"
+    },
+    "after": {
+      "title": "3.738 sextillion 块饼干 - Cookie Clicker",
+      "cookies": 3.7444424511580406e+21,
+      "cookiesPs": 4607474176642225000,
+      "seedPresent": true,
+      "spellsCastTotal": 13,
+      "magic": 47,
+      "maxMagic": 47,
+      "saveLength": 5413,
+      "saveMatchesBackup": false
+    }
+  },
+  "injectionResult": {
+    "runtimeExists": true,
+    "mathExists": true
+  },
+  "runtimeResult": {
+    "runtimeExists": true,
+    "defaults": {
+      "dryRun": true,
+      "comboAutoExecuteEnabled": false,
+      "allowFtHoFCast": true,
+      "allowFtHoFDualCast": false,
+      "allowWizardTowerSellForDualCast": false,
+      "allowGodzamokSell": false,
+      "allowComboBuildingQuantityActions": false,
+      "allowHighFrequencyClickBurst": false
+    },
+    "capture": {
+      "seedPresent": true,
+      "totalSpellsCast": 13,
+      "currentMagic": 47,
+      "maxMagic": 47,
+      "fthofCost": 38,
+      "wizardTowers": 88
+    },
+    "prediction": {
+      "ok": true,
+      "confidence": "exact",
+      "next": {
+        "offset": 1,
+        "outcome": "Click Frenzy",
+        "backfire": false,
+        "probability": 0.85,
+        "isClickBuff": true,
+        "isCpsBuff": false,
+        "isNegative": false,
+        "valueTier": "S"
+      },
+      "second": {
+        "offset": 2,
+        "outcome": "Frenzy",
+        "backfire": false,
+        "probability": 0.85,
+        "isClickBuff": false,
+        "isCpsBuff": true,
+        "isNegative": false,
+        "valueTier": "B"
+      },
+      "warnings": []
+    },
+    "dryPlan": {
+      "id": "combo-plan-1783042211894-41751",
+      "score": 40,
+      "tier": "none",
+      "steps": [
+        {
+          "id": "recovery",
+          "phase": "RECOVERY",
+          "action": "combo_recovery",
+          "target": {}
+        }
+      ]
+    },
+    "comboStatus": {
+      "phase": "OBSERVING",
+      "armed": false,
+      "activePlan": {
+        "id": "combo-plan-1783042211894-41751",
+        "createdAt": 1783042211.894,
+        "comboScore": 40,
+        "comboTier": "none",
+        "activeBuffSnapshot": {
+          "signature": "Frenzy:true",
+          "buffs": [
+            {
+              "name": "Frenzy",
+              "type": "cps",
+              "multiplier": 7,
+              "remainingTime": 124.5,
+              "affects": [
+                "cps"
+              ]
+            }
+          ]
+        },
+        "steps": [
+          {
+            "id": "recovery",
+            "phase": "RECOVERY",
+            "action": "combo_recovery",
+            "target": {
+              "rebuildBuildings": [
+                {
+                  "buildingId": 2,
+                  "buildingName": "Farm",
+                  "amount": 100,
+                  "reason": "restore_after_godzamok_combo"
+                },
+                {
+                  "buildingId": 3,
+                  "buildingName": "Mine",
+                  "amount": 100,
+                  "reason": "restore_after_godzamok_combo"
+                },
+                {
+                  "buildingId": 4,
+                  "buildingName": "Factory",
+                  "amount": 100,
+                  "reason": "restore_after_godzamok_combo"
+                },
+                {
+                  "buildingId": 5,
+                  "buildingName": "Bank",
+                  "amount": 100,
+                  "reason": "restore_after_godzamok_combo"
+                },
+                {
+                  "buildingId": 8,
+                  "buildingName": "Shipment",
+                  "amount": 78,
+                  "reason": "restore_after_godzamok_combo"
+                },
+                {
+                  "buildingId": 9,
+                  "buildingName": "Alchemy lab",
+                  "amount": 71,
+                  "reason": "restore_after_godzamok_combo"
+                }
+              ],
+              "restoreWizardTowers": null,
+              "stopClicker": false,
+              "verifyStateAfter": true
+            },
+            "required": true,
+            "status": "pending",
+            "startedAt": null,
+            "completedAt": null,
+            "result": null,
+            "blockedReason": null,
+            "candidate": null
+          }
+        ],
+        "recoveryPlan": {
+          "rebuildBuildings": [
+            {
+              "buildingId": 2,
+              "buildingName": "Farm",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 3,
+              "buildingName": "Mine",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 4,
+              "buildingName": "Factory",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 5,
+              "buildingName": "Bank",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 8,
+              "buildingName": "Shipment",
+              "amount": 78,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 9,
+              "buildingName": "Alchemy lab",
+              "amount": 71,
+              "reason": "restore_after_godzamok_combo"
+            }
+          ],
+          "restoreWizardTowers": null,
+          "stopClicker": false,
+          "verifyStateAfter": true
+        },
+        "abortReason": null
+      },
+      "activePlanId": "combo-plan-1783042211894-41751",
+      "currentStep": null,
+      "nextStep": {
+        "id": "recovery",
+        "phase": "RECOVERY",
+        "action": "combo_recovery",
+        "target": {
+          "rebuildBuildings": [
+            {
+              "buildingId": 2,
+              "buildingName": "Farm",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 3,
+              "buildingName": "Mine",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 4,
+              "buildingName": "Factory",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 5,
+              "buildingName": "Bank",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 8,
+              "buildingName": "Shipment",
+              "amount": 78,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 9,
+              "buildingName": "Alchemy lab",
+              "amount": 71,
+              "reason": "restore_after_godzamok_combo"
+            }
+          ],
+          "restoreWizardTowers": null,
+          "stopClicker": false,
+          "verifyStateAfter": true
+        },
+        "required": true,
+        "status": "pending",
+        "startedAt": null,
+        "completedAt": null,
+        "result": null,
+        "blockedReason": null,
+        "candidate": null
+      },
+      "abortReason": null,
+      "startedAt": 1783042211.895,
+      "updatedAt": 1783042211.895,
+      "clickBurst": {
+        "timerActive": false,
+        "endsAt": null,
+        "clickCount": 0,
+        "reason": null
+      },
+      "recoveryPending": false
+    },
+    "actionLedger": 0,
+    "comboLedger": 0
+  }
+}

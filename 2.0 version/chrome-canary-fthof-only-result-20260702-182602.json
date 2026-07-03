@@ -1,0 +1,1176 @@
+{
+  "browser": "Chrome Canary via CDP 9223",
+  "profile": "/tmp/cookie-clicker-canary-profile-20260702-182602",
+  "backupFile": "cookie-clicker-save-backup-20260702-182602.txt",
+  "afterState": {
+    "title": "4.3 sextillion 块饼干 - Cookie Clicker",
+    "totalSpellsCast": 14,
+    "currentMagic": 9.688267291470181,
+    "maxMagic": 47,
+    "fthofCost": 38,
+    "buffs": [
+      {
+        "name": "Frenzy",
+        "remainingTime": 4,
+        "type": "cps"
+      }
+    ],
+    "shimmersOnScreen": [
+      {
+        "id": "2023",
+        "type": "golden_cookie",
+        "spawnSource": "Game.shimmers",
+        "spawnTime": null,
+        "duration": 1.7333333333333334,
+        "remainingTime": 46.06666666666667,
+        "position": {
+          "x": 254,
+          "y": 649
+        },
+        "predictedOutcome": null,
+        "shouldClick": true
+      }
+    ],
+    "goldenCookiesOnScreen": 1
+  },
+  "nextPredictionAfterTest": {
+    "confidence": "exact",
+    "next": {
+      "offset": 1,
+      "outcome": "Frenzy",
+      "backfire": false,
+      "probability": 0.7,
+      "isClickBuff": false,
+      "isCpsBuff": true,
+      "isNegative": false,
+      "valueTier": "B"
+    },
+    "second": {
+      "offset": 2,
+      "outcome": "Click Frenzy",
+      "backfire": false,
+      "probability": 0.7,
+      "isClickBuff": true,
+      "isCpsBuff": false,
+      "isNegative": false,
+      "valueTier": "S"
+    },
+    "warnings": []
+  },
+  "lastExecutionResult": {
+    "ok": true,
+    "dryRun": false,
+    "action": "cast_spell",
+    "candidateId": "canary:fthof-only",
+    "target": {
+      "spellKey": "forceTheHandOfFate",
+      "spellGameKey": "hand of fate",
+      "spellDisplayName": "Force the Hand of Fate",
+      "predictedOutcome": "Click Frenzy",
+      "predictedBackfire": false,
+      "predictionConfidence": "exact",
+      "magicCost": 38,
+      "clickSpawnedShimmerAfterCast": true,
+      "shimmerTimeoutMs": 5000
+    },
+    "method": "game_api",
+    "beforeSnapshotSummary": {
+      "cookies": 4.126862807819021e+21,
+      "bank": 4.126862807819021e+21,
+      "baseCps": 658210596663175000,
+      "liveCps": 4607474176642225000,
+      "buildingCounts": [
+        224,
+        269,
+        170,
+        153,
+        136,
+        120,
+        104,
+        88,
+        79,
+        72,
+        66,
+        61,
+        56,
+        47,
+        43,
+        39,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ownedUpgradeCount": 0,
+      "storeUpgradeCount": 21,
+      "shimmerCount": 0
+    },
+    "afterSnapshotSummary": {
+      "cookies": 4.1268627353881197e+21,
+      "bank": 4.1268627353881197e+21,
+      "baseCps": 658210596663175000,
+      "liveCps": 4607474176642225000,
+      "buildingCounts": [
+        224,
+        269,
+        170,
+        153,
+        136,
+        120,
+        104,
+        89,
+        79,
+        72,
+        66,
+        61,
+        56,
+        47,
+        43,
+        39,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ownedUpgradeCount": 0,
+      "storeUpgradeCount": 21,
+      "shimmerCount": 1
+    },
+    "message": "FtHoF cast and spawned shimmer click verified",
+    "blockedReason": null,
+    "error": null,
+    "clickedShimmer": {
+      "id": "2022",
+      "type": "golden_cookie"
+    }
+  },
+  "actionLedger": [
+    {
+      "source": "direct_executor",
+      "dryRun": false,
+      "action": "cast_spell",
+      "candidateId": "canary:fthof-only",
+      "candidateSummary": {
+        "rank": 1,
+        "sourceType": "ledger",
+        "id": "canary:fthof-only",
+        "action": "cast_spell",
+        "type": "combo",
+        "candidateKind": "combo",
+        "buyAmount": null,
+        "isBulkBuildingBuy": false,
+        "realExecutionBlockedReason": null,
+        "target": {
+          "spellKey": "forceTheHandOfFate",
+          "spellGameKey": "hand of fate",
+          "spellDisplayName": "Force the Hand of Fate",
+          "predictedOutcome": "Click Frenzy",
+          "predictedBackfire": false,
+          "predictionConfidence": "exact",
+          "magicCost": 38,
+          "clickSpawnedShimmerAfterCast": true,
+          "shimmerTimeoutMs": 5000
+        },
+        "targetLabel": "cast_spell",
+        "cost": 0,
+        "timeToAfford": null,
+        "paybackTime": null,
+        "score": null,
+        "normalizedScore": null,
+        "executionPriority": null,
+        "comboTier": null,
+        "comboScore": null,
+        "predictionConfidence": "exact",
+        "predictedOutcome": "Click Frenzy",
+        "comboBlockedReason": null,
+        "confidence": "exact",
+        "executable": true,
+        "blockedReason": null,
+        "breaksHardReserve": false,
+        "breaksSoftReserve": false,
+        "reservePenalty": null,
+        "bankAfterPurchase": null,
+        "directCpsGain": null,
+        "effectiveCpsGain": null,
+        "shimmerEVGain": null,
+        "comboEVGain": null,
+        "achievementGain": null,
+        "milkGain": null,
+        "kittenGain": null,
+        "reason": "",
+        "riskFlags": [],
+        "topPositiveScoreComponents": [],
+        "topNegativeScoreComponents": []
+      },
+      "expected": {
+        "cost": 0,
+        "directCpsGain": null,
+        "effectiveCpsGain": null,
+        "paybackTime": null,
+        "bankAfterPurchase": null,
+        "reservePenalty": null,
+        "breaksHardReserve": false,
+        "breaksSoftReserve": false
+      },
+      "before": {
+        "cookies": 4.126862807819021e+21,
+        "bank": 4.126862807819021e+21,
+        "baseCps": 658210596663175000,
+        "liveCps": 4607474176642225000,
+        "buildingCounts": [
+          224,
+          269,
+          170,
+          153,
+          136,
+          120,
+          104,
+          88,
+          79,
+          72,
+          66,
+          61,
+          56,
+          47,
+          43,
+          39,
+          0,
+          0,
+          0,
+          0
+        ],
+        "ownedUpgradeCount": 0,
+        "storeUpgradeCount": 21,
+        "shimmerCount": 0
+      },
+      "after": {
+        "cookies": 4.1268627353881197e+21,
+        "bank": 4.1268627353881197e+21,
+        "baseCps": 658210596663175000,
+        "liveCps": 4607474176642225000,
+        "buildingCounts": [
+          224,
+          269,
+          170,
+          153,
+          136,
+          120,
+          104,
+          89,
+          79,
+          72,
+          66,
+          61,
+          56,
+          47,
+          43,
+          39,
+          0,
+          0,
+          0,
+          0
+        ],
+        "ownedUpgradeCount": 0,
+        "storeUpgradeCount": 21,
+        "shimmerCount": 1
+      },
+      "execution": {
+        "ok": true,
+        "method": "game_api",
+        "message": "FtHoF cast and spawned shimmer click verified",
+        "blockedReason": null,
+        "error": null
+      },
+      "diagnostics": {
+        "whyThisCandidate": "Selected wait:next-chain-upgrade:chain:building-threshold:5:250 action=wait_for_next_chain_upgrade type=wait score=3.202e+27 normalizedScore=3.202e+27 executionPriority=1. Top positive score components=[{\"key\":\"targetValue\",\"value\":1.9825303151748512e+27},{\"key\":\"chainCompletionPot. Top negative score components=[{\"key\":\"confidencePenalty\",\"value\":7.632763942500761e+26},{\"key\":\"waitOpportuni. Reserve impact bankAfter=1.395e+22 reservePenalty=0.000 shortfallAfter=1.850e+21. Transition summary=Waited 14753.996s and integrated projected income.. Search path=wait:next-chain-upgrade:chain:building-threshold:5:250 -> wait:node-reserve -> wait:node-reserve.",
+        "whyNotBuyNow": "Top affordable production candidate=building:4:buy_to_threshold:x14 score=4.922e+14 breaksReserve=true comboWindowActive=false unknownOrUnsafeBlocked=building:4:buy_to_threshold:x14:high ascensionPressurePenalizedLongPayback=false. Final reason: wait:next-chain-upgrade:chain:building-threshold:5:250 (wait_for_next_chain_upgrade) scored 3.202e+27 after reserve, timing, risk and confidence penalties.",
+        "modelWarnings": [
+          "liveCps differs greatly from baseCps",
+          "buildingEffectiveCps estimated from naked building cps",
+          "idle mode preserves wrinklers because modeled long-term hold value is at least immediate pop value"
+        ],
+        "captureWarnings": [
+          "lockedKnownUpgrades capture is heuristic-limited and returns an empty list in this runtime step",
+          "Stock Market goods were not available or empty",
+          "Dragon aura switching is intentionally not executable by default",
+          "Sugar lump spending is intentionally not executable"
+        ]
+      },
+      "comboSummary": {
+        "phaseBefore": "OBSERVING",
+        "phaseAfter": "OBSERVING",
+        "comboScore": 40,
+        "comboTier": "none",
+        "activeBuffs": [
+          "Frenzy"
+        ],
+        "fthofPrediction": {
+          "canPredict": true,
+          "predictionConfidence": "exact",
+          "nextOutcome": "Click Frenzy",
+          "nextBackfire": false,
+          "secondOutcome": "Frenzy",
+          "secondBackfire": false,
+          "bestSeasonVariant": {
+            "season": "none",
+            "nextOutcome": "Click Frenzy",
+            "nextBackfire": false,
+            "secondOutcome": "Frenzy",
+            "secondBackfire": false
+          },
+          "shouldCastNow": true,
+          "shouldDualCast": false,
+          "expectedValue": 6582105966631751000,
+          "riskFlags": [],
+          "reason": "valuable_fthof_window"
+        },
+        "towerPlan": {
+          "possible": false,
+          "currentWizardTowers": 88,
+          "targetWizardTowersAfterSell": null,
+          "wizardTowersToSell": null,
+          "currentMagic": 47,
+          "maxMagicBefore": 47,
+          "maxMagicAfter": null,
+          "firstCastCost": 38,
+          "secondCastCostAfterSell": null,
+          "restoreAfter": true,
+          "riskFlags": [],
+          "reason": "no_target_count_allows_second_cast",
+          "recoveryPlan": null
+        },
+        "godzamokPlan": {
+          "possible": false,
+          "isSlotted": false,
+          "slot": null,
+          "sellPlan": [
+            {
+              "buildingId": 0,
+              "buildingName": "Cursor",
+              "amount": 0,
+              "countBefore": 224,
+              "countAfterSell": 224,
+              "cpsContribution": 5.462872601381221e-9,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "never_sell_key_building"
+            },
+            {
+              "buildingId": 1,
+              "buildingName": "Grandma",
+              "amount": 0,
+              "countBefore": 269,
+              "countAfterSell": 269,
+              "cpsContribution": 3.584434836720199e-9,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "never_sell_key_building"
+            },
+            {
+              "buildingId": 2,
+              "buildingName": "Farm",
+              "amount": 100,
+              "countBefore": 170,
+              "countAfterSell": 70,
+              "cpsContribution": 3.2937245699334675e-12,
+              "estimatedSellValue": 572750601484900,
+              "estimatedBuyBackCost": 179356843325278100000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 3,
+              "buildingName": "Mine",
+              "amount": 100,
+              "countBefore": 153,
+              "countAfterSell": 53,
+              "cpsContribution": 1.2056228196079e-11,
+              "estimatedSellValue": 580618445675475,
+              "estimatedBuyBackCost": 181820658630121100000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 4,
+              "buildingName": "Factory",
+              "amount": 100,
+              "countBefore": 136,
+              "countAfterSell": 36,
+              "cpsContribution": 2.6971501146666776e-11,
+              "estimatedSellValue": 584506909115400,
+              "estimatedBuyBackCost": 183038330905213600000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 5,
+              "buildingName": "Bank",
+              "amount": 100,
+              "countBefore": 120,
+              "countAfterSell": 20,
+              "cpsContribution": 1.2934698046695171e-10,
+              "estimatedSellValue": 672680575067400,
+              "estimatedBuyBackCost": 210649913238899330000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 6,
+              "buildingName": "Temple",
+              "amount": 0,
+              "countBefore": 104,
+              "countAfterSell": 104,
+              "cpsContribution": 6.626940493161391e-10,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "never_sell_key_building"
+            },
+            {
+              "buildingId": 7,
+              "buildingName": "Wizard tower",
+              "amount": 0,
+              "countBefore": 88,
+              "countAfterSell": 88,
+              "cpsContribution": 1.7601648320643341e-9,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "never_sell_key_building"
+            },
+            {
+              "buildingId": 8,
+              "buildingName": "Shipment",
+              "amount": 78,
+              "countBefore": 79,
+              "countAfterSell": 1,
+              "cpsContribution": 9.842600280361578e-9,
+              "estimatedSellValue": 6204891266497638,
+              "estimatedBuyBackCost": 115088478242841740000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 9,
+              "buildingName": "Alchemy lab",
+              "amount": 71,
+              "countBefore": 72,
+              "countAfterSell": 1,
+              "cpsContribution": 5.8468030402433666e-8,
+              "estimatedSellValue": 31225120731484850,
+              "estimatedBuyBackCost": 239188272027163560000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 10,
+              "buildingName": "Portal",
+              "amount": 0,
+              "countBefore": 66,
+              "countAfterSell": 66,
+              "cpsContribution": 3.5520802172562606e-7,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 11,
+              "buildingName": "Time machine",
+              "amount": 0,
+              "countBefore": 61,
+              "countAfterSell": 61,
+              "cpsContribution": 0.0000022557228661107305,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 12,
+              "buildingName": "Antimatter condenser",
+              "amount": 0,
+              "countBefore": 56,
+              "countAfterSell": 56,
+              "cpsContribution": 0.000014634907499362459,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 13,
+              "buildingName": "Prism",
+              "amount": 0,
+              "countBefore": 47,
+              "countAfterSell": 47,
+              "cpsContribution": 0.000048542184346236285,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 14,
+              "buildingName": "Chancemaker",
+              "amount": 0,
+              "countBefore": 43,
+              "countAfterSell": 43,
+              "cpsContribution": 0.000346560972463443,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 15,
+              "buildingName": "Fractal engine",
+              "amount": 0,
+              "countBefore": 39,
+              "countAfterSell": 39,
+              "cpsContribution": 0.0024451208424511005,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 16,
+              "buildingName": "Javascript console",
+              "amount": 0,
+              "countBefore": 0,
+              "countAfterSell": 0,
+              "cpsContribution": 0.0018801108934365363,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "would_bring_count_below_1"
+            },
+            {
+              "buildingId": 17,
+              "buildingName": "Idleverse",
+              "amount": 0,
+              "countBefore": 0,
+              "countAfterSell": 0,
+              "cpsContribution": 0.014186291286839318,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "top_3_cps_contribution"
+            },
+            {
+              "buildingId": 18,
+              "buildingName": "Cortex baker",
+              "amount": 0,
+              "countBefore": 0,
+              "countAfterSell": 0,
+              "cpsContribution": 0.10938827016358028,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "top_3_cps_contribution"
+            },
+            {
+              "buildingId": 19,
+              "buildingName": "You",
+              "amount": 0,
+              "countBefore": 0,
+              "countAfterSell": 0,
+              "cpsContribution": 0.8716877778660305,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "never_sell_key_building"
+            }
+          ],
+          "totalBuildingsToSell": 549,
+          "totalCpsContributionSold": 6.751142333729444e-8,
+          "expectedClickGain": 0,
+          "rebuildAfter": true,
+          "riskFlags": [
+            "godzamok_sell_risk"
+          ],
+          "reason": "godzamok_not_slotted"
+        },
+        "clickBurstPlan": {
+          "shouldClick": false,
+          "clicksPerSecond": null,
+          "durationSeconds": 0,
+          "triggerReason": "no_click_burst_trigger",
+          "riskFlags": [
+            "allowHighFrequencyClickBurst=false"
+          ]
+        },
+        "recoveryPlan": {
+          "rebuildBuildings": [
+            {
+              "buildingId": 2,
+              "buildingName": "Farm",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 3,
+              "buildingName": "Mine",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 4,
+              "buildingName": "Factory",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 5,
+              "buildingName": "Bank",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 8,
+              "buildingName": "Shipment",
+              "amount": 78,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 9,
+              "buildingName": "Alchemy lab",
+              "amount": 71,
+              "reason": "restore_after_godzamok_combo"
+            }
+          ],
+          "restoreWizardTowers": null,
+          "stopClicker": false,
+          "verifyStateAfter": true
+        },
+        "abortReason": null,
+        "candidateBlockedReason": null
+      },
+      "id": 1,
+      "timestamp": "2026-07-03T01:31:34.506Z"
+    }
+  ],
+  "comboLedger": [
+    {
+      "source": "direct_executor",
+      "dryRun": false,
+      "action": "cast_spell",
+      "candidateId": "canary:fthof-only",
+      "candidateSummary": {
+        "rank": 1,
+        "sourceType": "ledger",
+        "id": "canary:fthof-only",
+        "action": "cast_spell",
+        "type": "combo",
+        "candidateKind": "combo",
+        "buyAmount": null,
+        "isBulkBuildingBuy": false,
+        "realExecutionBlockedReason": null,
+        "target": {
+          "spellKey": "forceTheHandOfFate",
+          "spellGameKey": "hand of fate",
+          "spellDisplayName": "Force the Hand of Fate",
+          "predictedOutcome": "Click Frenzy",
+          "predictedBackfire": false,
+          "predictionConfidence": "exact",
+          "magicCost": 38,
+          "clickSpawnedShimmerAfterCast": true,
+          "shimmerTimeoutMs": 5000
+        },
+        "targetLabel": "cast_spell",
+        "cost": 0,
+        "timeToAfford": null,
+        "paybackTime": null,
+        "score": null,
+        "normalizedScore": null,
+        "executionPriority": null,
+        "comboTier": null,
+        "comboScore": null,
+        "predictionConfidence": "exact",
+        "predictedOutcome": "Click Frenzy",
+        "comboBlockedReason": null,
+        "confidence": "exact",
+        "executable": true,
+        "blockedReason": null,
+        "breaksHardReserve": false,
+        "breaksSoftReserve": false,
+        "reservePenalty": null,
+        "bankAfterPurchase": null,
+        "directCpsGain": null,
+        "effectiveCpsGain": null,
+        "shimmerEVGain": null,
+        "comboEVGain": null,
+        "achievementGain": null,
+        "milkGain": null,
+        "kittenGain": null,
+        "reason": "",
+        "riskFlags": [],
+        "topPositiveScoreComponents": [],
+        "topNegativeScoreComponents": []
+      },
+      "expected": {
+        "cost": 0,
+        "directCpsGain": null,
+        "effectiveCpsGain": null,
+        "paybackTime": null,
+        "bankAfterPurchase": null,
+        "reservePenalty": null,
+        "breaksHardReserve": false,
+        "breaksSoftReserve": false
+      },
+      "before": {
+        "cookies": 4.126862807819021e+21,
+        "bank": 4.126862807819021e+21,
+        "baseCps": 658210596663175000,
+        "liveCps": 4607474176642225000,
+        "buildingCounts": [
+          224,
+          269,
+          170,
+          153,
+          136,
+          120,
+          104,
+          88,
+          79,
+          72,
+          66,
+          61,
+          56,
+          47,
+          43,
+          39,
+          0,
+          0,
+          0,
+          0
+        ],
+        "ownedUpgradeCount": 0,
+        "storeUpgradeCount": 21,
+        "shimmerCount": 0
+      },
+      "after": {
+        "cookies": 4.1268627353881197e+21,
+        "bank": 4.1268627353881197e+21,
+        "baseCps": 658210596663175000,
+        "liveCps": 4607474176642225000,
+        "buildingCounts": [
+          224,
+          269,
+          170,
+          153,
+          136,
+          120,
+          104,
+          89,
+          79,
+          72,
+          66,
+          61,
+          56,
+          47,
+          43,
+          39,
+          0,
+          0,
+          0,
+          0
+        ],
+        "ownedUpgradeCount": 0,
+        "storeUpgradeCount": 21,
+        "shimmerCount": 1
+      },
+      "execution": {
+        "ok": true,
+        "method": "game_api",
+        "message": "FtHoF cast and spawned shimmer click verified",
+        "blockedReason": null,
+        "error": null
+      },
+      "diagnostics": {
+        "whyThisCandidate": "Selected wait:next-chain-upgrade:chain:building-threshold:5:250 action=wait_for_next_chain_upgrade type=wait score=3.202e+27 normalizedScore=3.202e+27 executionPriority=1. Top positive score components=[{\"key\":\"targetValue\",\"value\":1.9825303151748512e+27},{\"key\":\"chainCompletionPot. Top negative score components=[{\"key\":\"confidencePenalty\",\"value\":7.632763942500761e+26},{\"key\":\"waitOpportuni. Reserve impact bankAfter=1.395e+22 reservePenalty=0.000 shortfallAfter=1.850e+21. Transition summary=Waited 14753.996s and integrated projected income.. Search path=wait:next-chain-upgrade:chain:building-threshold:5:250 -> wait:node-reserve -> wait:node-reserve.",
+        "whyNotBuyNow": "Top affordable production candidate=building:4:buy_to_threshold:x14 score=4.922e+14 breaksReserve=true comboWindowActive=false unknownOrUnsafeBlocked=building:4:buy_to_threshold:x14:high ascensionPressurePenalizedLongPayback=false. Final reason: wait:next-chain-upgrade:chain:building-threshold:5:250 (wait_for_next_chain_upgrade) scored 3.202e+27 after reserve, timing, risk and confidence penalties.",
+        "modelWarnings": [
+          "liveCps differs greatly from baseCps",
+          "buildingEffectiveCps estimated from naked building cps",
+          "idle mode preserves wrinklers because modeled long-term hold value is at least immediate pop value"
+        ],
+        "captureWarnings": [
+          "lockedKnownUpgrades capture is heuristic-limited and returns an empty list in this runtime step",
+          "Stock Market goods were not available or empty",
+          "Dragon aura switching is intentionally not executable by default",
+          "Sugar lump spending is intentionally not executable"
+        ]
+      },
+      "comboSummary": {
+        "phaseBefore": "OBSERVING",
+        "phaseAfter": "OBSERVING",
+        "comboScore": 40,
+        "comboTier": "none",
+        "activeBuffs": [
+          "Frenzy"
+        ],
+        "fthofPrediction": {
+          "canPredict": true,
+          "predictionConfidence": "exact",
+          "nextOutcome": "Click Frenzy",
+          "nextBackfire": false,
+          "secondOutcome": "Frenzy",
+          "secondBackfire": false,
+          "bestSeasonVariant": {
+            "season": "none",
+            "nextOutcome": "Click Frenzy",
+            "nextBackfire": false,
+            "secondOutcome": "Frenzy",
+            "secondBackfire": false
+          },
+          "shouldCastNow": true,
+          "shouldDualCast": false,
+          "expectedValue": 6582105966631751000,
+          "riskFlags": [],
+          "reason": "valuable_fthof_window"
+        },
+        "towerPlan": {
+          "possible": false,
+          "currentWizardTowers": 88,
+          "targetWizardTowersAfterSell": null,
+          "wizardTowersToSell": null,
+          "currentMagic": 47,
+          "maxMagicBefore": 47,
+          "maxMagicAfter": null,
+          "firstCastCost": 38,
+          "secondCastCostAfterSell": null,
+          "restoreAfter": true,
+          "riskFlags": [],
+          "reason": "no_target_count_allows_second_cast",
+          "recoveryPlan": null
+        },
+        "godzamokPlan": {
+          "possible": false,
+          "isSlotted": false,
+          "slot": null,
+          "sellPlan": [
+            {
+              "buildingId": 0,
+              "buildingName": "Cursor",
+              "amount": 0,
+              "countBefore": 224,
+              "countAfterSell": 224,
+              "cpsContribution": 5.462872601381221e-9,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "never_sell_key_building"
+            },
+            {
+              "buildingId": 1,
+              "buildingName": "Grandma",
+              "amount": 0,
+              "countBefore": 269,
+              "countAfterSell": 269,
+              "cpsContribution": 3.584434836720199e-9,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "never_sell_key_building"
+            },
+            {
+              "buildingId": 2,
+              "buildingName": "Farm",
+              "amount": 100,
+              "countBefore": 170,
+              "countAfterSell": 70,
+              "cpsContribution": 3.2937245699334675e-12,
+              "estimatedSellValue": 572750601484900,
+              "estimatedBuyBackCost": 179356843325278100000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 3,
+              "buildingName": "Mine",
+              "amount": 100,
+              "countBefore": 153,
+              "countAfterSell": 53,
+              "cpsContribution": 1.2056228196079e-11,
+              "estimatedSellValue": 580618445675475,
+              "estimatedBuyBackCost": 181820658630121100000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 4,
+              "buildingName": "Factory",
+              "amount": 100,
+              "countBefore": 136,
+              "countAfterSell": 36,
+              "cpsContribution": 2.6971501146666776e-11,
+              "estimatedSellValue": 584506909115400,
+              "estimatedBuyBackCost": 183038330905213600000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 5,
+              "buildingName": "Bank",
+              "amount": 100,
+              "countBefore": 120,
+              "countAfterSell": 20,
+              "cpsContribution": 1.2934698046695171e-10,
+              "estimatedSellValue": 672680575067400,
+              "estimatedBuyBackCost": 210649913238899330000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 6,
+              "buildingName": "Temple",
+              "amount": 0,
+              "countBefore": 104,
+              "countAfterSell": 104,
+              "cpsContribution": 6.626940493161391e-10,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "never_sell_key_building"
+            },
+            {
+              "buildingId": 7,
+              "buildingName": "Wizard tower",
+              "amount": 0,
+              "countBefore": 88,
+              "countAfterSell": 88,
+              "cpsContribution": 1.7601648320643341e-9,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "never_sell_key_building"
+            },
+            {
+              "buildingId": 8,
+              "buildingName": "Shipment",
+              "amount": 78,
+              "countBefore": 79,
+              "countAfterSell": 1,
+              "cpsContribution": 9.842600280361578e-9,
+              "estimatedSellValue": 6204891266497638,
+              "estimatedBuyBackCost": 115088478242841740000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 9,
+              "buildingName": "Alchemy lab",
+              "amount": 71,
+              "countBefore": 72,
+              "countAfterSell": 1,
+              "cpsContribution": 5.8468030402433666e-8,
+              "estimatedSellValue": 31225120731484850,
+              "estimatedBuyBackCost": 239188272027163560000,
+              "protected": false,
+              "protectionReason": null
+            },
+            {
+              "buildingId": 10,
+              "buildingName": "Portal",
+              "amount": 0,
+              "countBefore": 66,
+              "countAfterSell": 66,
+              "cpsContribution": 3.5520802172562606e-7,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 11,
+              "buildingName": "Time machine",
+              "amount": 0,
+              "countBefore": 61,
+              "countAfterSell": 61,
+              "cpsContribution": 0.0000022557228661107305,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 12,
+              "buildingName": "Antimatter condenser",
+              "amount": 0,
+              "countBefore": 56,
+              "countAfterSell": 56,
+              "cpsContribution": 0.000014634907499362459,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 13,
+              "buildingName": "Prism",
+              "amount": 0,
+              "countBefore": 47,
+              "countAfterSell": 47,
+              "cpsContribution": 0.000048542184346236285,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 14,
+              "buildingName": "Chancemaker",
+              "amount": 0,
+              "countBefore": 43,
+              "countAfterSell": 43,
+              "cpsContribution": 0.000346560972463443,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 15,
+              "buildingName": "Fractal engine",
+              "amount": 0,
+              "countBefore": 39,
+              "countAfterSell": 39,
+              "cpsContribution": 0.0024451208424511005,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "not_in_godzamok_default_sell_list"
+            },
+            {
+              "buildingId": 16,
+              "buildingName": "Javascript console",
+              "amount": 0,
+              "countBefore": 0,
+              "countAfterSell": 0,
+              "cpsContribution": 0.0018801108934365363,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "would_bring_count_below_1"
+            },
+            {
+              "buildingId": 17,
+              "buildingName": "Idleverse",
+              "amount": 0,
+              "countBefore": 0,
+              "countAfterSell": 0,
+              "cpsContribution": 0.014186291286839318,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "top_3_cps_contribution"
+            },
+            {
+              "buildingId": 18,
+              "buildingName": "Cortex baker",
+              "amount": 0,
+              "countBefore": 0,
+              "countAfterSell": 0,
+              "cpsContribution": 0.10938827016358028,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "top_3_cps_contribution"
+            },
+            {
+              "buildingId": 19,
+              "buildingName": "You",
+              "amount": 0,
+              "countBefore": 0,
+              "countAfterSell": 0,
+              "cpsContribution": 0.8716877778660305,
+              "estimatedSellValue": 0,
+              "estimatedBuyBackCost": 0,
+              "protected": true,
+              "protectionReason": "never_sell_key_building"
+            }
+          ],
+          "totalBuildingsToSell": 549,
+          "totalCpsContributionSold": 6.751142333729444e-8,
+          "expectedClickGain": 0,
+          "rebuildAfter": true,
+          "riskFlags": [
+            "godzamok_sell_risk"
+          ],
+          "reason": "godzamok_not_slotted"
+        },
+        "clickBurstPlan": {
+          "shouldClick": false,
+          "clicksPerSecond": null,
+          "durationSeconds": 0,
+          "triggerReason": "no_click_burst_trigger",
+          "riskFlags": [
+            "allowHighFrequencyClickBurst=false"
+          ]
+        },
+        "recoveryPlan": {
+          "rebuildBuildings": [
+            {
+              "buildingId": 2,
+              "buildingName": "Farm",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 3,
+              "buildingName": "Mine",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 4,
+              "buildingName": "Factory",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 5,
+              "buildingName": "Bank",
+              "amount": 100,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 8,
+              "buildingName": "Shipment",
+              "amount": 78,
+              "reason": "restore_after_godzamok_combo"
+            },
+            {
+              "buildingId": 9,
+              "buildingName": "Alchemy lab",
+              "amount": 71,
+              "reason": "restore_after_godzamok_combo"
+            }
+          ],
+          "restoreWizardTowers": null,
+          "stopClicker": false,
+          "verifyStateAfter": true
+        },
+        "abortReason": null,
+        "candidateBlockedReason": null
+      },
+      "id": 1,
+      "timestamp": "2026-07-03T01:31:34.506Z",
+      "actionLedgerId": 1
+    }
+  ],
+  "config": {
+    "dryRun": false,
+    "comboAutoExecuteEnabled": false,
+    "allowFtHoFCast": true,
+    "allowFtHoFDualCast": false,
+    "allowWizardTowerSellForDualCast": false,
+    "allowGodzamokSell": false,
+    "allowComboBuildingQuantityActions": false,
+    "allowHighFrequencyClickBurst": false
+  }
+}

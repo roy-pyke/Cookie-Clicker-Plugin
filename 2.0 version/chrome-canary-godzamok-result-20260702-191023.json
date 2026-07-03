@@ -1,0 +1,15 @@
+{
+  "test": "Godzamok sell -> click burst -> recovery",
+  "label": "natural imported save",
+  "browser": "Chrome Canary via CDP 9340",
+  "profile": "/tmp/cookie-clicker-canary-godzamok-20260702-191023",
+  "backupFile": "033883.log",
+  "backupLength": 5457,
+  "backupSource": "/Users/ruiwang/Library/Application Support/Google/Chrome/Default/Local Storage/leveldb/033883.log",
+  "outputFile": "chrome-canary-godzamok-result-20260702-191023.json",
+  "startedAt": "2026-07-03T02:10:23.934Z",
+  "ok": false,
+  "setupSteps": [],
+  "error": "Error: timeout waiting for window.Game&&Game.ready&&Game.cookies>0\n    at waitExpr ([stdin]:29:181)\n    at async runGodzamok ([stdin]:34:3)",
+  "finishedAt": "2026-07-03T02:12:31.407Z"
+}

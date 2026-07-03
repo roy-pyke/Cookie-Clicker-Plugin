@@ -182,14 +182,14 @@ function buildFrenzyPollutionFixtureState() {
   });
 }
 
-function buildComboGodzamokFixtureState() {
+function buildComboGodzamokFixtureState(overrides = {}) {
   const effective = [1, 1000].concat(Array(18).fill(1));
-  return buildBaseFixtureState({
+  return buildBaseFixtureState(mergeDeep({
     buffState: { buffs: [{ name: "Click Frenzy", remainingTime: 10 }] },
     automationState: { mode: "combo", safetyRules: { doNotSellKeyBuildings: true } },
     buildingState: { buildingCounts: Array(20).fill(100), buildingPrices: Array(20).fill(1000), buildingEffectiveCps: effective },
     pantheonState: { unlocked: true, slots: { diamond: "Godzamok" }, godzamokState: {} }
-  });
+  }, overrides));
 }
 
 function buildUnknownUpgradeFixtureState() {
@@ -215,6 +215,41 @@ function buildGrimoireFixtureState() {
     grimoireState: { unlocked: true, currentMagic: 100, maxMagic: 100, magicRegen: 1, spellCosts: { forceTheHandOfFate: 60 }, predictedSpellOutcomes: { nextFtHoF: "Click Frenzy", confidence: "parsed" } },
     automationState: { autoSpellEnabled: false, safetyRules: { doNotCastBadSpells: true } }
   });
+}
+
+function buildExactFtHoFFixtureState(overrides = {}) {
+  return buildBaseFixtureState(mergeDeep({
+    economyState: { cookies: 1000000, bank: 1000000, baseCps: 1000, liveCps: 7000, rawCps: 1000 },
+    buffState: {
+      buffs: [
+        { name: "Frenzy", multiplier: 7, remainingTime: 60, affects: ["cps"] },
+        { name: "High-five", multiplier: 10, remainingTime: 45, affects: ["building"] }
+      ]
+    },
+    grimoireState: {
+      unlocked: true,
+      wizardTowerCount: 100,
+      wizardTowerLevel: 1,
+      currentMagic: 100,
+      maxMagic: 100,
+      magicRegen: 1,
+      spellCosts: { forceTheHandOfFate: 60 },
+      castHistory: { totalSpellsCast: 12, spellsCastThisAscension: 12 },
+      predictedSpellOutcomes: {
+        __testOnlyExactFtHoFOutcomes: [
+          { outcome: "Click Frenzy", backfire: false },
+          { outcome: "Building Special", backfire: false }
+        ]
+      }
+    },
+    automationState: {
+      autoSpellEnabled: true,
+      allowFtHoFCast: true,
+      mode: "combo",
+      safetyRules: { neverSpendBelowHardReserve: false, doNotCastBadSpells: false, doNotSellKeyBuildings: true }
+    },
+    environmentState: { gameVersion: "test", platform: "web", currentTime: FIXED_TIME, tickRate: 5, seed: "seed" }
+  }, overrides));
 }
 
 function buildAscensionPressureFixtureState() {
@@ -621,6 +656,229 @@ function testComboCandidateUsesComboWindow() {
   assert.ok(Object.prototype.hasOwnProperty.call(candidate.scoreBreakdown.positive, "remainingComboWindowValue"));
 }
 
+function testComboFrenzyOnlyScore() {
+  const result = run(buildBaseFixtureState({ buffState: { buffs: [{ name: "Frenzy", multiplier: 7, remainingTime: 60, affects: ["cps"] }] } }));
+  assert.ok(result.comboOrchestrationState.comboScore >= 40);
+  assert.notStrictEqual(result.comboOrchestrationState.comboTier, "good");
+}
+
+function testComboFrenzyBuildingSpecialClickFrenzyGodCombo() {
+  const result = run(buildBaseFixtureState({
+    buffState: {
+      buffs: [
+        { name: "Frenzy", multiplier: 7, remainingTime: 60, affects: ["cps"] },
+        { name: "High-five", multiplier: 10, remainingTime: 40, affects: ["building"] },
+        { name: "Click Frenzy", multiplier: 777, remainingTime: 20, affects: ["click"] }
+      ]
+    }
+  }));
+  assert.ok(result.comboOrchestrationState.comboScore >= 1000);
+  assert.strictEqual(result.comboOrchestrationState.comboTier, "god_combo");
+}
+
+function testComboClotReducesScore() {
+  const frenzy = run(buildBaseFixtureState({ buffState: { buffs: [{ name: "Frenzy", multiplier: 7, remainingTime: 60, affects: ["cps"] }] } }));
+  const clot = run(buildBaseFixtureState({ buffState: { buffs: [{ name: "Frenzy", multiplier: 7, remainingTime: 60, affects: ["cps"] }, { name: "Clot", multiplier: 0.5, remainingTime: 60, affects: ["cps"], isNegative: true }] } }));
+  assert.ok(clot.comboOrchestrationState.comboScore < frenzy.comboOrchestrationState.comboScore);
+}
+
+function testComboClickFrenzyStartsClickPlan() {
+  const result = run(buildBaseFixtureState({ buffState: { buffs: [{ name: "Click Frenzy", multiplier: 777, remainingTime: 10, affects: ["click"] }] } }));
+  assert.strictEqual(result.comboOrchestrationState.highFrequencyClickPlan.shouldClick, true);
+}
+
+function testComboLowScoreDoesNotClick() {
+  const result = run(buildBaseFixtureState({ buffState: { buffs: [] } }));
+  assert.strictEqual(result.comboOrchestrationState.highFrequencyClickPlan.shouldClick, false);
+}
+
+function testFtHoFPredictorMissingSeed() {
+  const prediction = mathModel.predictForceTheHandOfFate({ totalSpellsCast: 1 }, {});
+  assert.strictEqual(prediction.canPredict, false);
+  assert.strictEqual(prediction.confidence, "unknown");
+  assert.ok(prediction.warnings.includes("missing_seed"));
+}
+
+function testFtHoFPredictorMissingSpellCount() {
+  const prediction = mathModel.predictForceTheHandOfFate({ seed: "seed" }, {});
+  assert.strictEqual(prediction.canPredict, false);
+  assert.ok(prediction.warnings.includes("missing_total_spells_cast"));
+}
+
+function testFtHoFExactMockedOutcome() {
+  const prediction = mathModel.predictForceTheHandOfFate({ seed: "seed", totalSpellsCast: 1 }, { __testOnlyExactFtHoFOutcomes: [{ outcome: "Click Frenzy", backfire: false }] });
+  assert.strictEqual(prediction.canPredict, true);
+  assert.strictEqual(prediction.confidence, "exact");
+  assert.strictEqual(prediction.next.outcome, "Click Frenzy");
+  assert.strictEqual(prediction.next.valueTier, "S");
+}
+
+function testFtHoFExactDeterministicPrediction() {
+  const input = {
+    seed: "abcde",
+    totalSpellsCast: 2,
+    currentSeason: "",
+    goldenCookiesOnScreen: 0,
+    wrathCookiesOnScreen: 0,
+    buildingsOwned: 100,
+    dragonflightActive: false,
+    diminishIneptitudeActive: false,
+    supremeIntellectActive: false,
+    currentMagic: 100,
+    maxMagic: 100,
+    wizardTowerCount: 100,
+    wizardTowerLevel: 1,
+    fthofCost: 70
+  };
+  const before = JSON.stringify(input);
+  const prediction = mathModel.predictForceTheHandOfFate(input, {});
+  assert.strictEqual(prediction.canPredict, true);
+  assert.strictEqual(prediction.confidence, "exact");
+  assert.strictEqual(prediction.next.outcome, "Click Frenzy");
+  assert.strictEqual(prediction.next.isClickBuff, true);
+  assert.strictEqual(prediction.next.isCpsBuff, false);
+  assert.ok(prediction.second);
+  assert.ok(prediction.seasonVariants.some((variant) => variant.season === "halloween"));
+  assert.strictEqual(JSON.stringify(input), before);
+}
+
+function testFtHoFExactBackfirePrediction() {
+  const prediction = mathModel.predictForceTheHandOfFate({
+    seed: "seed",
+    totalSpellsCast: 0,
+    currentSeason: "",
+    goldenCookiesOnScreen: 0,
+    wrathCookiesOnScreen: 0,
+    buildingsOwned: 100,
+    dragonflightActive: false,
+    diminishIneptitudeActive: false,
+    supremeIntellectActive: false,
+    currentMagic: 100,
+    maxMagic: 100,
+    wizardTowerCount: 100,
+    wizardTowerLevel: 1,
+    fthofCost: 70
+  }, {});
+  assert.strictEqual(prediction.next.backfire, true);
+  assert.ok(prediction.riskFlags.includes(mathModel.RISK_FLAGS.spellBackfireRisk));
+}
+
+function testFtHoFUnknownPredictionBlocksCandidate() {
+  const result = run(buildGrimoireFixtureState({ environmentState: { seed: null }, grimoireState: { castHistory: { totalSpellsCast: null } } }));
+  const spell = result.candidateState.comboCandidates.find((candidate) => candidate.action === "cast_spell");
+  assert.ok(spell);
+  assert.strictEqual(spell.executable, false);
+  assert.ok(/autoSpellEnabled|prediction|trust|seed/i.test(spell.blockedReason));
+}
+
+function testFtHoFBackfireAddsRisk() {
+  const result = run(buildExactFtHoFFixtureState({
+    grimoireState: { predictedSpellOutcomes: { __testOnlyExactFtHoFOutcomes: [{ outcome: "Ruin", backfire: true }] } }
+  }), { allowFtHoFCast: true });
+  const spell = result.candidateState.comboCandidates.find((candidate) => candidate.action === "cast_spell");
+  assert.ok(spell.riskFlags.includes(mathModel.RISK_FLAGS.spellBackfireRisk));
+  assert.strictEqual(spell.executable, false);
+}
+
+function testFtHoFExecutableWhenExactAndAllowed() {
+  const result = run(buildExactFtHoFFixtureState(), { allowFtHoFCast: true });
+  const spell = result.candidateState.comboCandidates.find((candidate) => candidate.action === "cast_spell");
+  assert.ok(spell);
+  assert.strictEqual(spell.executable, true);
+  assert.strictEqual(spell.target.predictedOutcome, "Click Frenzy");
+}
+
+function testFtHoFInsufficientMagicBlocks() {
+  const result = run(buildExactFtHoFFixtureState({ grimoireState: { currentMagic: 10 } }), { allowFtHoFCast: true });
+  const spell = result.candidateState.comboCandidates.find((candidate) => candidate.action === "cast_spell");
+  assert.strictEqual(spell.executable, false);
+  assert.strictEqual(spell.blockedReason, "insufficient_magic");
+}
+
+function testWizardTowerMaxMagicFormula() {
+  assert.strictEqual(mathModel.computeWizardTowerMaxMagic({ wizardTowerCount: 1, wizardTowerLevel: 1 }), 5);
+  assert.strictEqual(mathModel.computeWizardTowerMaxMagic({ wizardTowerCount: 100, wizardTowerLevel: 1 }), 50);
+}
+
+function testFtHoFCostFormula() {
+  assert.strictEqual(mathModel.computeFtHoFCost({ maxMagic: 100 }), 70);
+  assert.strictEqual(mathModel.computeFtHoFCost({ maxMagic: 100, supremeIntellectAuraMult: 1 }), 63);
+}
+
+function testWizardDualCastPlannerPossibleWithExactFormula() {
+  const result = run(buildExactFtHoFFixtureState({
+    grimoireState: { wizardTowerCount: 600, wizardTowerLevel: 1, currentMagic: 145, maxMagic: 106, spellCosts: { forceTheHandOfFate: 73 } }
+  }));
+  const plan = result.comboOrchestrationState.towerDualCastPlan;
+  assert.strictEqual(plan.possible, true);
+  assert.strictEqual(plan.wizardTowersToSell, 17);
+  assert.strictEqual(plan.targetWizardTowersAfterSell, 583);
+  assert.strictEqual(plan.secondCastCostAfterSell <= plan.magicRemainingAfterFirstCast, true);
+}
+
+function testWizardDualCastPlannerRespectsMinKeep() {
+  const plan = mathModel.planWizardTowerDualCast({ states: {}, math: {} }, { unlocked: true, wizardTowerCount: 1, wizardTowerLevel: 1, currentMagic: 100, maxMagic: 100, spellCosts: { forceTheHandOfFate: 60 } }, null, Object.assign({}, mathModel.DEFAULT_CONFIG, { wizardTowerMinKeep: 1 }));
+  assert.strictEqual(plan.possible, false);
+  assert.strictEqual(plan.reason, "wizardTowerMinKeep");
+}
+
+function testWizardDualCastPlannerImpossibleAfterSafeSell() {
+  const plan = mathModel.planWizardTowerDualCast({ states: {}, math: {} }, { unlocked: true, wizardTowerCount: 100, wizardTowerLevel: 1, currentMagic: 70, maxMagic: 50, spellCosts: { forceTheHandOfFate: 40 } }, null, Object.assign({}, mathModel.DEFAULT_CONFIG, { wizardTowerMinKeep: 90, wizardTowerMaxSellForDualCast: 10 }));
+  assert.strictEqual(plan.possible, false);
+  assert.strictEqual(plan.reason, "no_target_count_allows_second_cast");
+}
+
+function testWizardDualCastCandidateBlockedWithoutFlags() {
+  const result = run(buildExactFtHoFFixtureState({
+    grimoireState: { wizardTowerCount: 600, wizardTowerLevel: 1, currentMagic: 120, maxMagic: 106, spellCosts: { forceTheHandOfFate: 73 } }
+  }));
+  const tower = result.candidateState.comboCandidates.find((candidate) => candidate.action === "sell_wizard_towers_for_dualcast");
+  assert.ok(tower);
+  assert.strictEqual(tower.executable, false);
+  assert.ok(/allowWizardTowerSellForDualCast|allowFtHoFDualCast/.test(tower.blockedReason));
+}
+
+function testGodzamokComboPlanProtectsAndAllowsDefaultBuildings() {
+  const result = run(buildComboGodzamokFixtureState({
+    buffState: { buffs: [{ name: "Click Frenzy", multiplier: 777, remainingTime: 10, affects: ["click"] }, { name: "Frenzy", multiplier: 7, remainingTime: 10, affects: ["cps"] }, { name: "High-five", multiplier: 10, remainingTime: 10, affects: ["building"] }] }
+  }));
+  const plan = result.comboOrchestrationState.godzamokPlan.sellPlan;
+  [0, 1, 6, 7, 19].forEach((id) => assert.strictEqual(plan.find((entry) => entry.buildingId === id).protected, true));
+  [2, 3, 4, 5, 8, 9].forEach((id) => assert.ok(plan.find((entry) => entry.buildingId === id)));
+  assert.ok(plan.some((entry) => entry.protected === false && entry.amount > 0));
+}
+
+function testGodzamokHighContributionProtected() {
+  const result = run(buildComboGodzamokFixtureState({
+    buffState: { buffs: [{ name: "Click Frenzy", multiplier: 777, remainingTime: 10, affects: ["click"] }, { name: "Frenzy", multiplier: 7, remainingTime: 10, affects: ["cps"] }, { name: "High-five", multiplier: 10, remainingTime: 10, affects: ["building"] }] }
+  }));
+  const protectedEntry = result.comboOrchestrationState.godzamokPlan.sellPlan.find((entry) => entry.cpsContribution > 0.05);
+  assert.ok(protectedEntry);
+  assert.strictEqual(protectedEntry.protected, true);
+}
+
+function testGodzamokCandidateBlockedByFlagsAndExecutableWhenAllowed() {
+  const state = buildComboGodzamokFixtureState({
+    automationState: { mode: "combo", safetyRules: { neverSpendBelowHardReserve: false, doNotSellKeyBuildings: false } }
+  });
+  const blocked = run(state, { comboMinimumScoreToExecute: 250 });
+  const blockedCandidate = blocked.candidateState.comboCandidates.find((candidate) => candidate.action === "sell_buildings_for_godzamok");
+  assert.ok(blockedCandidate);
+  assert.strictEqual(blockedCandidate.executable, false);
+  assert.strictEqual(blockedCandidate.blockedReason, "allowGodzamokSell=false");
+  const executable = run(state, { comboMinimumScoreToExecute: 250, allowGodzamokSell: true, allowComboBuildingQuantityActions: true });
+  const candidate = executable.candidateState.comboCandidates.find((item) => item.action === "sell_buildings_for_godzamok");
+  assert.strictEqual(candidate.executable, true);
+  [0, 1, 6, 7, 19].forEach((id) => assert.strictEqual(candidate.target.sellPlan.some((entry) => entry.buildingId === id), false));
+}
+
+function testGodzamokTotalSoldRespectsCap() {
+  const result = run(buildComboGodzamokFixtureState({
+    automationState: { mode: "combo", safetyRules: { neverSpendBelowHardReserve: false, doNotSellKeyBuildings: false } }
+  }), { comboMinimumScoreToExecute: 250, godzamokMaxTotalBuildingsSold: 25 });
+  assert.ok(result.comboOrchestrationState.godzamokPlan.totalBuildingsToSell <= 25);
+}
+
 function testUnknownCandidateCannotWinBestCandidate() {
   const result = run(buildUnknownUpgradeFixtureState());
   assert.notStrictEqual(result.bestCandidate.id, "upgrade:99");
@@ -969,6 +1227,30 @@ function testStrategyAscensionPressureCompressesLongPayback() {
   testProductionCandidateScoreBreakdown,
   testWaitCandidateScoreBreakdown,
   testComboCandidateUsesComboWindow,
+  testComboFrenzyOnlyScore,
+  testComboFrenzyBuildingSpecialClickFrenzyGodCombo,
+  testComboClotReducesScore,
+  testComboClickFrenzyStartsClickPlan,
+  testComboLowScoreDoesNotClick,
+  testFtHoFPredictorMissingSeed,
+  testFtHoFPredictorMissingSpellCount,
+  testFtHoFExactMockedOutcome,
+  testFtHoFExactDeterministicPrediction,
+  testFtHoFExactBackfirePrediction,
+  testFtHoFUnknownPredictionBlocksCandidate,
+  testFtHoFBackfireAddsRisk,
+  testFtHoFExecutableWhenExactAndAllowed,
+  testFtHoFInsufficientMagicBlocks,
+  testWizardTowerMaxMagicFormula,
+  testFtHoFCostFormula,
+  testWizardDualCastPlannerPossibleWithExactFormula,
+  testWizardDualCastPlannerRespectsMinKeep,
+  testWizardDualCastPlannerImpossibleAfterSafeSell,
+  testWizardDualCastCandidateBlockedWithoutFlags,
+  testGodzamokComboPlanProtectsAndAllowsDefaultBuildings,
+  testGodzamokHighContributionProtected,
+  testGodzamokCandidateBlockedByFlagsAndExecutableWhenAllowed,
+  testGodzamokTotalSoldRespectsCap,
   testUnknownCandidateCannotWinBestCandidate,
   testExecutionPriorityIdleMode,
   testExecutionPriorityComboMode,
