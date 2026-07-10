@@ -45,6 +45,10 @@
     "wait_for_combo_preparation",
     "wait_for_next_chain_upgrade"
   ]);
+
+  function isWaitAction(action) {
+    return WAIT_ACTIONS.has(action) || /^wait_/.test(safeString(action, ""));
+  }
   const UNSAFE_UPGRADE_RISK_FLAGS = new Set(["unsafe_toggle", "unknown_upgrade_effect"]);
   const CONFIDENCE_ORDER = ["unsafe", "unknown", "heuristic", "parsed", "high", "exact"];
   const BULK_BUILDING_CANDIDATE_KINDS = new Set([
@@ -71,9 +75,24 @@
     "manual_run_once",
     "auto_loop",
     "golden_cookie_channel",
+    "auto_fast_purchase",
     "direct_executor",
     "dry_run",
     "conservative_guard"
+  ]);
+  const AUTO_NON_FATAL_BLOCK_REASONS = new Set([
+    "insufficient_cookies",
+    "breaks_hard_reserve",
+    "upgrade_not_visible",
+    "upgrade_cannot_buy",
+    "building_cannot_buy"
+  ]);
+  const AUTO_RECOVERABLE_PREFLIGHT_BLOCK_REASONS = new Set([
+    "candidate_not_stable",
+    "preflight_candidate_changed",
+    "preflight_price_changed",
+    "preflight_insufficient_cookies",
+    "preflight_breaks_hard_reserve"
   ]);
   const COMBO_ACTIONS = new Set([
     "cast_spell",
@@ -116,9 +135,12 @@
   const DEFAULT_RUNTIME_CONFIG = {
     dryRun: true,
     autoEnabled: false,
-    decisionIntervalMs: 1000,
-    actionCooldownMs: 1000,
-    maxActionsPerMinute: 20,
+    decisionIntervalMs: 15000,
+    actionCooldownMs: 300,
+    maxActionsPerMinute: 240,
+    fastPurchaseEnabled: true,
+    maxFastPurchasesPerModel: 8,
+    panelRenderThrottleMs: 1000,
     autoPurchaseEnabled: true,
     autoGoldenCookieEnabled: true,
     autoSpellEnabled: false,
@@ -162,8 +184,11 @@
     allowAscension: false,
     allowBulkBuildingBuyExecution: false,
     neverSpendBelowHardReserve: true,
-    logLevel: "debug",
+    logLevel: "warn",
+    clickerEnabled: false,
     clicksPerSecond: 0,
+    clickerDefaultClicksPerSecond: 20,
+    maxClickerClicksPerSecond: 50,
     conservativeAutoEnabled: true,
     requireStableCandidateCaptures: true,
     stableCandidateRequiredCount: 2,
@@ -211,6 +236,10 @@
     consecutiveExecutorErrors: 0,
     lastCaptureTime: null,
     lastActionAt: 0,
+    lastFullAutoTickAt: 0,
+    lastFastPurchaseAt: 0,
+    autoFastPurchaseQueue: [],
+    lastPanelRenderAt: 0,
     lastError: null,
     lastGameState: null,
     lastModelResult: null,
@@ -225,6 +254,9 @@
     },
     goldenCookieTimerId: null,
     goldenCookieRecentClicks: [],
+    clickerTimerId: null,
+    clickerClickCount: 0,
+    clickerLastStartedAt: null,
     comboClickBurstTimerId: null,
     comboClickBurstEndsAt: null,
     comboClickBurstClickCount: 0,
@@ -285,7 +317,6 @@
       } else if (shouldLog(level) && root.console && typeof root.console.log === "function") {
         root.console.log("[CookieClickerV2Runtime]", entry);
       }
-      renderPanel();
       return entry;
     }
 
@@ -377,6 +408,18 @@
     return Number.isFinite(number) && number > 0;
   }
 
+  function normalizeClickerCps(value) {
+    const fallback = safeNumber(runtimeConfig.clickerDefaultClicksPerSecond, 20);
+    const maxCps = Math.max(1, safeNumber(runtimeConfig.maxClickerClicksPerSecond, 50));
+    const number = safeNumber(value, fallback);
+    return Math.min(maxCps, Math.max(0, number));
+  }
+
+  function getActiveClickerCps() {
+    if (runtimeConfig.clickerEnabled !== true) return 0;
+    return normalizeClickerCps(runtimeConfig.clicksPerSecond);
+  }
+
   function clonePlain(value) {
     if (value === undefined) return undefined;
     try {
@@ -465,8 +508,16 @@
 
   function isBulkBuildingBuyCandidate(candidate) {
     if (!candidate || candidate.action !== "buy_building") return false;
-    if (getBuildingBuyAmount(candidate) !== 1) return true;
-    return BULK_BUILDING_CANDIDATE_KINDS.has(normalizeBuildingCandidateKind(getBuildingCandidateKind(candidate)));
+    const buyAmount = getBuildingBuyAmount(candidate);
+    if (buyAmount !== 1) return true;
+    return BULK_BUILDING_CANDIDATE_KINDS.has(normalizeBuildingCandidateKind(getBuildingCandidateKind(candidate))) && !hasExplicitSingleBuildingBuyAmount(candidate);
+  }
+
+  function hasExplicitSingleBuildingBuyAmount(candidate) {
+    const target = candidate && candidate.target ? candidate.target : {};
+    const rawValue = target.buyAmount !== undefined ? target.buyAmount : candidate && candidate.buyAmount !== undefined ? candidate.buyAmount : candidate && candidate.amount;
+    if (rawValue === undefined || rawValue === null || rawValue === "") return false;
+    return getBuildingBuyAmount(candidate) === 1;
   }
 
   function isPurchaseRelatedCandidate(candidate) {
@@ -476,7 +527,11 @@
   }
 
   function shouldSkipPurchaseCandidateBecauseBulkBuyOff(candidate, config, source) {
-    return source === "auto_loop" && config.allowBulkBuildingBuyExecution !== true && isPurchaseRelatedCandidate(candidate);
+    if (source !== "auto_loop" || config.allowBulkBuildingBuyExecution === true) return false;
+    if (isBulkBuildingBuyCandidate(candidate)) return true;
+    const action = normalizeBuildingCandidateKind(candidate && candidate.action);
+    return action === "buy_to_threshold" || action === "bulk_buy" || action === "buy_best" || action === "purchase" ||
+      /bulk[_-]?buy|buy[_-]?to[_-]?threshold/.test(action);
   }
 
   function buildAutoPurchaseSkipResult(candidate, gameState, modelResult) {
@@ -499,6 +554,135 @@
 
   function isExecutableSingleBuildingBuy(candidate) {
     return Boolean(candidate && candidate.action === "buy_building" && !isBulkBuildingBuyCandidate(candidate));
+  }
+
+  function findBulkDisabledAutoFallbackCandidate(modelResult, blockedCandidate, config, source) {
+    if (!shouldSkipPurchaseCandidateBecauseBulkBuyOff(blockedCandidate, config, source)) return null;
+    return findAutoPurchaseFallbackCandidate(modelResult, blockedCandidate, config, source);
+  }
+
+  function shouldFallbackFromPlanningWait(candidate, config, source) {
+    if (source !== "auto_loop" || config.autoPurchaseEnabled !== true) return false;
+    const action = safeString(candidate && candidate.action, "");
+    return action === "wait_for_locked_chain_target" || action === "wait_for_next_chain_upgrade";
+  }
+
+  function findPlanningWaitAutoFallbackCandidate(modelResult, waitCandidate, config, source) {
+    if (!shouldFallbackFromPlanningWait(waitCandidate, config, source)) return null;
+    return findAutoPurchaseFallbackCandidate(modelResult, waitCandidate, config, source);
+  }
+
+  function findAutoPurchaseFallbackCandidate(modelResult, blockedCandidate, config, source) {
+    if (source !== "auto_loop") return null;
+    const currentBank = safeNumber(modelResult && modelResult.economyModel && modelResult.economyModel.bank, null);
+    return sortCandidatesForAudit(extractAllCandidatesForAudit(modelResult)).find((candidate) => {
+      if (!candidate || candidate === blockedCandidate) return false;
+      if (safeString(candidate.id, "") === safeString(blockedCandidate && blockedCandidate.id, "")) return false;
+      if (shouldSkipPurchaseCandidateBecauseBulkBuyOff(candidate, config, source)) return false;
+      if (candidate.blockedReason || candidate.executable === false) return false;
+      if (safeArray(candidate.riskFlags).includes("breaks_hard_reserve")) return false;
+      if (safeNumber(candidate.timeToAfford, 0) > 0) return false;
+      if (currentBank !== null && extractCandidateCost(candidate) > currentBank) return false;
+      return isExecutableSingleBuildingBuy(candidate) || candidate.action === "buy_upgrade";
+    }) || null;
+  }
+
+  function logBulkDisabledFallback(blockedCandidate, fallbackCandidate) {
+    RuntimeLogger.info("auto", {
+      action: fallbackCandidate && fallbackCandidate.action,
+      candidateId: fallbackCandidate && fallbackCandidate.id,
+      message: "BulkBuy is off; using best single-purchase fallback",
+      result: {
+        blockedCandidateId: blockedCandidate && blockedCandidate.id || null,
+        blockedAction: blockedCandidate && blockedCandidate.action || null,
+        fallbackCandidateId: fallbackCandidate && fallbackCandidate.id || null,
+        fallbackAction: fallbackCandidate && fallbackCandidate.action || null
+      }
+    });
+  }
+
+  function logPlanningWaitFallback(waitCandidate, fallbackCandidate) {
+    RuntimeLogger.info("auto", {
+      action: fallbackCandidate && fallbackCandidate.action,
+      candidateId: fallbackCandidate && fallbackCandidate.id,
+      message: "Planning wait is active; using best immediate purchase fallback",
+      result: {
+        waitCandidateId: waitCandidate && waitCandidate.id || null,
+        waitAction: waitCandidate && waitCandidate.action || null,
+        fallbackCandidateId: fallbackCandidate && fallbackCandidate.id || null,
+        fallbackAction: fallbackCandidate && fallbackCandidate.action || null
+      }
+    });
+  }
+
+  function buildFastPurchaseQueue(modelResult, excludeCandidateId) {
+    const economy = safeObject(modelResult && modelResult.economyModel);
+    const currentBank = safeNumber(economy.bank, null);
+    const queue = sortCandidatesForAudit(extractAllCandidatesForAudit(modelResult)).filter((candidate) => {
+      if (!candidate) return false;
+      if (safeString(candidate.id, "") === safeString(excludeCandidateId, "")) return false;
+      if (candidate.blockedReason || candidate.executable === false) return false;
+      if (safeArray(candidate.riskFlags).includes("breaks_hard_reserve")) return false;
+      if (safeString(candidate.confidence, "heuristic") === "unknown" || safeString(candidate.confidence, "heuristic") === "unsafe") return false;
+      if (safeNumber(candidate.timeToAfford, 0) > 0) return false;
+      if (currentBank !== null && extractCandidateCost(candidate) > currentBank) return false;
+      return isExecutableSingleBuildingBuy(candidate) || candidate.action === "buy_upgrade";
+    });
+    return uniqueById(queue).slice(0, Math.max(0, safeNumber(runtimeConfig.maxFastPurchasesPerModel, 8)));
+  }
+
+  function updateFastPurchaseQueueFromFullResult(result) {
+    if (runtimeConfig.fastPurchaseEnabled !== true || runtimeConfig.dryRun === true || runtimeConfig.autoPurchaseEnabled !== true) {
+      runtimeState.autoFastPurchaseQueue = [];
+      return;
+    }
+    const modelResult = result && result.modelResult;
+    const executionResult = result && result.executionResult;
+    runtimeState.autoFastPurchaseQueue = buildFastPurchaseQueue(modelResult, executionResult && executionResult.candidateId);
+  }
+
+  function refreshFastPurchaseCandidateForExecution(candidate) {
+    if (!candidate) return null;
+    const cloned = clonePlain(candidate);
+    const Game = getReadyGame();
+    if (!Game) return null;
+    if (cloned.action === "buy_building") {
+      const target = cloned.target || {};
+      const buildingId = Number(target.buildingId);
+      const building = safeArray(Game.ObjectsById)[buildingId];
+      if (!building) return null;
+      cloned.target = Object.assign({}, target, { buildingId, buyAmount: 1 });
+      cloned.buyAmount = 1;
+      cloned.cost = safeNumber(callValue(() => typeof building.getPrice === "function" ? building.getPrice() : building.price, building.price), extractCandidateCost(cloned));
+      return cloned;
+    }
+    if (cloned.action === "buy_upgrade") {
+      const targetId = cloned.target && cloned.target.id;
+      const targetName = safeString(cloned.target && cloned.target.name, "");
+      const upgrade = safeArray(Game.UpgradesInStore).find((item) => item && (item.id === targetId || safeString(item.name, "") === targetName));
+      if (!upgrade) return null;
+      cloned.cost = safeNumber(callValue(() => typeof upgrade.getPrice === "function" ? upgrade.getPrice() : upgrade.price, upgrade.price), extractCandidateCost(cloned));
+      return cloned;
+    }
+    return null;
+  }
+
+  function getFastPurchaseSkipReason(candidate, gameState) {
+    if (!candidate) return "candidate_missing";
+    const cost = extractCandidateCost(candidate);
+    const cookies = safeNumber(gameState && gameState.economyState && gameState.economyState.cookies, 0);
+    if (cost > cookies) return "insufficient_cookies";
+    if (violatesHardReserve(candidate, gameState, cost, runtimeConfig)) return "breaks_hard_reserve";
+    return null;
+  }
+
+  function logFastPurchaseSkip(candidate, reason) {
+    RuntimeLogger.info("auto", {
+      action: candidate && candidate.action,
+      candidateId: candidate && candidate.id,
+      message: "Fast purchase candidate skipped after live preflight",
+      blockedReason: reason
+    });
   }
 
   function isPreflightBlockedReason(reason) {
@@ -622,7 +806,7 @@
       liveCps,
       rawCps,
       cookiesPerClick,
-      effectiveClickCps: cookiesPerClick * safeNumber(runtimeConfig.clicksPerSecond, 0),
+      effectiveClickCps: cookiesPerClick * getActiveClickerCps(),
       cookiesEarnedThisAscension: safeNumber(Game.cookiesEarned, null),
       cookiesBakedThisRun: safeNumber(Game.cookiesReset, null),
       cookiesBakedAllTime: safeNumber(Game.cookiesEarned, null),
@@ -1676,10 +1860,11 @@
   }
 
   function captureAutomationState() {
+    const activeClickerCps = getActiveClickerCps();
     return {
       mode: runtimeConfig.autoEnabled ? "active" : "idle",
-      clickerEnabled: safeNumber(runtimeConfig.clicksPerSecond, 0) > 0,
-      clicksPerSecond: safeNumber(runtimeConfig.clicksPerSecond, 0),
+      clickerEnabled: runtimeConfig.clickerEnabled === true && activeClickerCps > 0,
+      clicksPerSecond: activeClickerCps,
       autoGoldenCookieEnabled: Boolean(runtimeConfig.autoGoldenCookieEnabled),
       autoPurchaseEnabled: Boolean(runtimeConfig.autoPurchaseEnabled),
       autoSpellEnabled: Boolean(runtimeConfig.autoSpellEnabled),
@@ -1722,7 +1907,7 @@
       lastDecisionTime: runtimeState.lastCaptureTime,
       lastPurchase: null,
       currentTarget: runtimeState.lastModelResult && runtimeState.lastModelResult.bestCandidate ? runtimeState.lastModelResult.bestCandidate.target : null,
-      decisionCooldown: runtimeConfig.decisionIntervalMs / 1000,
+      decisionCooldown: 0,
       safetyRules: {
         neverSpendBelowHardReserve: runtimeConfig.neverSpendBelowHardReserve,
         doNotSellKeyBuildings: !runtimeConfig.allowGodzamokSell,
@@ -2327,7 +2512,7 @@
 
       try {
         let result;
-        if (WAIT_ACTIONS.has(action)) result = executeWaitAction(base, candidate);
+        if (isWaitAction(action)) result = executeWaitAction(base, candidate);
         else if (action === "buy_building") result = executeBuyBuilding(base, candidate, gameState, runtimeConfig);
         else if (action === "buy_upgrade") result = executeBuyUpgrade(base, candidate, gameState, runtimeConfig);
         else if (action === "click_shimmer") result = executeClickShimmer(base, candidate, gameState, runtimeConfig);
@@ -2405,7 +2590,10 @@
       return false;
     }, false);
     Game.buyMode = previousBuyMode;
-    if (result === false) {
+    const amountAfterApi = safeNumber(building.amount, beforeAmount);
+    const cookiesAfterApi = safeNumber(Game.cookies, beforeCookies);
+    const apiVerified = amountAfterApi > beforeAmount || cookiesAfterApi < beforeCookies;
+    if (result === false && !apiVerified) {
       const element = findDomElement([DOM_SELECTORS.buildingProduct(buildingId)]);
       const clickResult = WebNavigator.clickElement(element, "building product");
       if (!clickResult.ok) return blocked(base, "building_purchase_failed", clickResult.message, clickResult.error);
@@ -2445,14 +2633,16 @@
     const Game = getReadyGame();
     if (!Game) return blocked(base, "game_not_ready", "Game is not ready");
     const upgradeId = Number(candidate && candidate.target && candidate.target.id);
-    const upgrade = safeArray(Game.UpgradesById)[upgradeId];
+    const upgradeName = safeString(candidate && candidate.target && candidate.target.name, null);
+    const upgrade = findUpgradeByIdOrName(Game, upgradeId, upgradeName);
     if (!upgrade) return blocked(base, "upgrade_missing", "Upgrade does not exist");
     if (!safeArray(Game.UpgradesInStore).includes(upgrade)) return blocked(base, "upgrade_not_visible", "Upgrade is not visible in store");
     if (typeof upgrade.canBuy === "function" && !upgrade.canBuy()) return blocked(base, "upgrade_cannot_buy", "Upgrade cannot be bought now");
     const beforeOwned = Boolean(upgrade.bought);
     const result = callValue(() => typeof upgrade.buy === "function" ? upgrade.buy(1) : false, false);
-    if (result === false) {
-      const element = findDomElement([DOM_SELECTORS.upgradeCrate(upgradeId)]);
+    const ownedAfterApi = Boolean(upgrade.bought) || !safeArray(Game.UpgradesInStore).includes(upgrade);
+    if (result === false && !ownedAfterApi) {
+      const element = findDomElement([DOM_SELECTORS.upgradeCrate(upgrade.id != null ? upgrade.id : upgradeId)]);
       const clickResult = WebNavigator.clickElement(element, "upgrade crate");
       if (!clickResult.ok) return blocked(base, "upgrade_purchase_failed", clickResult.message, clickResult.error);
       base.method = "dom_click";
@@ -2467,6 +2657,20 @@
       message: ownedNow ? "Upgrade purchase verified" : "Upgrade purchase did not verify",
       blockedReason: ownedNow ? null : "verification_failed"
     });
+  }
+
+  function findUpgradeByIdOrName(Game, upgradeId, upgradeName) {
+    const byId = safeArray(Game && Game.UpgradesById).find((upgrade) => {
+      return upgrade && (Number(upgrade.id) === Number(upgradeId) || Number(upgrade.order) === Number(upgradeId));
+    });
+    if (byId) return byId;
+    const inStore = safeArray(Game && Game.UpgradesInStore).find((upgrade) => {
+      return upgrade && (Number(upgrade.id) === Number(upgradeId) || Number(upgrade.order) === Number(upgradeId));
+    });
+    if (inStore) return inStore;
+    const name = safeString(upgradeName, "");
+    if (name && Game && Game.Upgrades && Game.Upgrades[name]) return Game.Upgrades[name];
+    return null;
   }
 
   function executeClickShimmer(base, candidate, gameState, config) {
@@ -2917,6 +3121,72 @@
     });
   }
 
+  function clickerBlockedResult(reason, message) {
+    const result = { ok: false, enabled: false, blockedReason: reason, message };
+    RuntimeLogger.warn("clicker", { message, blockedReason: reason, result });
+    renderPanel();
+    return result;
+  }
+
+  function startClicker(clicksPerSecond) {
+    if (runtimeConfig.dryRun) return clickerBlockedResult("dry_run_enabled", "Clicker is blocked while dryRun is true");
+    const configured = clicksPerSecond == null || Number(clicksPerSecond) <= 0
+      ? (safeNumber(runtimeConfig.clicksPerSecond, 0) > 0 ? runtimeConfig.clicksPerSecond : runtimeConfig.clickerDefaultClicksPerSecond)
+      : clicksPerSecond;
+    const activeCps = normalizeClickerCps(configured);
+    if (activeCps <= 0) return clickerBlockedResult("invalid_clicker_cps", "Clicker CPS is invalid");
+    const clickCheck = clickBigCookieOnce(true);
+    if (!clickCheck.ok) return clickerBlockedResult(clickCheck.blockedReason, "Big cookie click API is missing");
+    if (runtimeState.clickerTimerId) root.clearInterval(runtimeState.clickerTimerId);
+    runtimeConfig.clickerEnabled = true;
+    runtimeConfig.clicksPerSecond = activeCps;
+    runtimeState.clickerLastStartedAt = Date.now();
+    const intervalMs = Math.max(16, Math.ceil(1000 / activeCps));
+    runtimeState.clickerTimerId = root.setInterval(() => {
+      const click = clickBigCookieOnce();
+      if (click.ok) runtimeState.clickerClickCount += 1;
+    }, intervalMs);
+    const firstClick = clickBigCookieOnce();
+    if (firstClick.ok) runtimeState.clickerClickCount += 1;
+    const status = getClickerStatus();
+    RuntimeLogger.info("clicker", { message: "Clicker started", result: status });
+    renderPanel();
+    return status;
+  }
+
+  function stopClicker(reason) {
+    const wasActive = runtimeConfig.clickerEnabled === true || Boolean(runtimeState.clickerTimerId);
+    if (runtimeState.clickerTimerId) {
+      root.clearInterval(runtimeState.clickerTimerId);
+      runtimeState.clickerTimerId = null;
+    }
+    runtimeConfig.clickerEnabled = false;
+    runtimeState.clickerLastStartedAt = null;
+    const status = getClickerStatus();
+    status.reason = reason || "stopped";
+    if (wasActive) {
+      RuntimeLogger.info("clicker", { message: `Clicker stopped: ${status.reason}`, result: status });
+      renderPanel();
+    }
+    return status;
+  }
+
+  function toggleClicker() {
+    if (runtimeConfig.clickerEnabled === true || runtimeState.clickerTimerId) return stopClicker("toggle");
+    return startClicker();
+  }
+
+  function getClickerStatus() {
+    return {
+      ok: true,
+      enabled: runtimeConfig.clickerEnabled === true && Boolean(runtimeState.clickerTimerId),
+      timerActive: Boolean(runtimeState.clickerTimerId),
+      clicksPerSecond: getActiveClickerCps(),
+      clickCount: runtimeState.clickerClickCount,
+      startedAt: runtimeState.clickerLastStartedAt
+    };
+  }
+
   function estimateRecoveryCost(Game, buyEntries) {
     return safeArray(buyEntries).reduce((total, entry) => {
       const building = safeArray(Game.ObjectsById)[Number(entry && entry.buildingId)];
@@ -3106,7 +3376,7 @@
     if (flags.includes("breaks_hard_reserve")) return true;
     const hardReserve = safeNumber(gameState && gameState.bankReserveState && gameState.bankReserveState.hardReserve, 0);
     const bank = safeNumber(gameState && gameState.economyState && gameState.economyState.bank, 0);
-    return hardReserve > 0 && bank - cost < hardReserve;
+    return hardReserve > 0 && bank >= hardReserve && bank - cost < hardReserve;
   }
 
   function isUnknownUpgradeCandidate(candidate) {
@@ -3165,6 +3435,7 @@
   function runConservativePreflight(candidate, firstGameState, firstModelResult, config, source) {
     if (!shouldApplyConservativeGuard(source, config)) return null;
     if (!candidate) return buildGuardedExecutionResult("candidate_missing", "Conservative auto blocked missing candidate", candidate, firstGameState, firstModelResult);
+    if (isWaitAction(candidate.action)) return null;
     if (!safeArray(config.allowedRealActions).includes(candidate.action)) return buildGuardedExecutionResult("action_not_allowed_by_conservative_auto", "Conservative auto blocked action outside allowlist", candidate, firstGameState, firstModelResult);
     if (isBulkBuildingBuyCandidate(candidate)) return buildGuardedExecutionResult("bulk_buy_not_enabled", "Bulk building buy execution is disabled", candidate, firstGameState, firstModelResult);
     if (candidate.blockedReason) return buildGuardedExecutionResult("candidate_blocked", "Conservative auto blocked candidate with blockedReason", candidate, firstGameState, firstModelResult);
@@ -3256,14 +3527,27 @@
           return { gameState, modelResult, executionResult: comboExecutionResult };
         }
       }
-      const candidate = modelResult.bestCandidate || { action: "observe", id: "no-best-candidate" };
+      let candidate = modelResult.bestCandidate || { action: "observe", id: "no-best-candidate" };
       if (shouldSkipPurchaseCandidateBecauseBulkBuyOff(candidate, runtimeConfig, runOptions.source)) {
-        const skippedResult = buildAutoPurchaseSkipResult(candidate, gameState, modelResult);
-        runtimeState.lastExecutionResult = skippedResult;
-        runtimeState.status = "idle";
-        RuntimeLogger.info("auto", skippedResult);
-        renderExecutionResult(skippedResult);
-        return { gameState, modelResult, executionResult: skippedResult };
+        const fallbackCandidate = findBulkDisabledAutoFallbackCandidate(modelResult, candidate, runtimeConfig, runOptions.source);
+        if (fallbackCandidate) {
+          logBulkDisabledFallback(candidate, fallbackCandidate);
+          candidate = fallbackCandidate;
+        } else {
+          const skippedResult = buildAutoPurchaseSkipResult(candidate, gameState, modelResult);
+          runtimeState.lastExecutionResult = skippedResult;
+          runtimeState.status = "idle";
+          RuntimeLogger.info("auto", skippedResult);
+          renderExecutionResult(skippedResult);
+          return { gameState, modelResult, executionResult: skippedResult };
+        }
+      }
+      if (shouldFallbackFromPlanningWait(candidate, runtimeConfig, runOptions.source)) {
+        const fallbackCandidate = findPlanningWaitAutoFallbackCandidate(modelResult, candidate, runtimeConfig, runOptions.source);
+        if (fallbackCandidate) {
+          logPlanningWaitFallback(candidate, fallbackCandidate);
+          candidate = fallbackCandidate;
+        }
       }
       const guardedResult = runConservativePreflight(candidate, gameState, modelResult, runtimeConfig, runOptions.source);
       const manualComboBlock = runtimeConfig.comboManualArmRequired === true && isComboAction(candidate.action) && runtimeState.comboStateMachine.armed !== true
@@ -3311,7 +3595,7 @@
   function buildMathModelOptions(gameState) {
     return {
       currentTime: gameState && gameState.environmentState ? gameState.environmentState.currentTime : nowSeconds(),
-      clicksPerSecondFallback: runtimeConfig.clicksPerSecond,
+      clicksPerSecondFallback: getActiveClickerCps(),
       comboAutomationEnabled: runtimeConfig.comboAutomationEnabled,
       comboPlanningEnabled: runtimeConfig.comboPlanningEnabled,
       comboManualArmRequired: runtimeConfig.comboManualArmRequired,
@@ -3666,9 +3950,13 @@
     runtimeState.comboStateMachine.activePlan = plan;
     for (const step of plan.steps) {
       if (step.status !== "pending") continue;
-      if (runtimeConfig.comboAbortOnUnexpectedBuffChange === true && plan.activeBuffSnapshot && plan.activeBuffSnapshot.signature !== captureActiveBuffSignature()) {
+      const stepAction = safeString(step && step.action, "");
+      const expectedBuffSignature = plan.activeBuffSnapshot && plan.activeBuffSnapshot.signature;
+      const currentBuffSignature = captureActiveBuffSignature();
+      if (runtimeConfig.comboAbortOnUnexpectedBuffChange === true && stepAction !== "click_fthof_shimmer" && plan.activeBuffSnapshot && expectedBuffSignature !== currentBuffSignature) {
+        RuntimeLogger.warn("combo_guard", { message: "Unexpected buff change before combo step", blockedReason: "unexpected_buff_change", result: { stepAction, expectedBuffSignature, currentBuffSignature } });
         await abortCombo("unexpected_buff_change");
-        return { ok: false, blockedReason: "unexpected_buff_change" };
+        return { ok: false, blockedReason: "unexpected_buff_change", stepAction, expectedBuffSignature, currentBuffSignature };
       }
       if (runtimeConfig.comboAbortOnPredictionMismatch === true && (step.phase === "CASTING_FTHOF" || step.phase === "CASTING_SECOND_FTHOF")) {
         const preflight = validateFtHoFStepBeforeCast(step);
@@ -3981,31 +4269,107 @@
     runtimeConfig.autoEnabled = true;
     runtimeState.autoRunning = true;
     runtimeState.status = "auto";
-    runtimeState.autoTimerId = root.setInterval(autoTick, runtimeConfig.decisionIntervalMs);
+    runtimeState.lastFullAutoTickAt = 0;
+    runtimeState.autoTimerId = root.setInterval(autoLoopTick, getAutoLoopIntervalMs());
     renderPanel();
   }
 
   async function autoTick() {
     if (!runtimeConfig.autoEnabled || runtimeState.actionInFlight) return;
+    runtimeState.actionInFlight = true;
+    try {
+      await executeFullAutoDecision();
+    } finally {
+      runtimeState.actionInFlight = false;
+    }
+  }
+
+  async function autoLoopTick() {
+    if (!runtimeConfig.autoEnabled || runtimeState.actionInFlight) return;
     pruneActionTimes();
     if (runtimeState.recentActionTimes.length >= runtimeConfig.maxActionsPerMinute) {
       RuntimeLogger.error("auto", { message: "Auto stopped because maxActionsPerMinute was exceeded", blockedReason: "rate_limit" });
-      stop();
+      stopAutoLoop("rate_limit");
       return;
     }
+    const now = Date.now();
+    const fullModelDue = shouldRunFullAutoDecision(now);
+    const canRunFastPurchase = !fullModelDue && runtimeConfig.fastPurchaseEnabled === true &&
+      runtimeState.autoFastPurchaseQueue.length > 0 &&
+      now - runtimeState.lastFastPurchaseAt >= getPurchaseCooldownMs();
+    if (!fullModelDue && !canRunFastPurchase) return;
     runtimeState.actionInFlight = true;
     try {
-      const result = await runOnce({ source: "auto_loop" });
-      if (!result || !result.executionResult || result.executionResult.skipped !== true) runtimeState.recentActionTimes.push(Date.now());
-      if (isAutoActionFailure(result && result.executionResult)) runtimeState.consecutiveExecutorErrors += 1;
-      else runtimeState.consecutiveExecutorErrors = 0;
-      const maxFailures = Math.max(1, safeNumber(runtimeConfig.maxConsecutiveActionFailures, 3));
-      if (runtimeState.consecutiveExecutorErrors >= maxFailures) {
-        RuntimeLogger.error("auto", { message: `Auto stopped after ${maxFailures} consecutive action failures`, blockedReason: "executor_error_limit" });
-        stop();
+      if (canRunFastPurchase) {
+        const fastResult = await runFastPurchaseOnce();
+        if (fastResult) processAutoExecutionResult(fastResult);
+      } else {
+        await executeFullAutoDecision();
       }
     } finally {
       runtimeState.actionInFlight = false;
+    }
+  }
+
+  function getAutoLoopIntervalMs() {
+    return Math.max(100, Math.min(safeNumber(runtimeConfig.actionCooldownMs, 300), safeNumber(runtimeConfig.decisionIntervalMs, 15000)));
+  }
+
+  function getPurchaseCooldownMs() {
+    return Math.max(0, safeNumber(runtimeConfig.actionCooldownMs, 300));
+  }
+
+  function shouldRunFullAutoDecision(now) {
+    if (!runtimeState.lastModelResult) return true;
+    if (runtimeState.consecutiveExecutorErrors > 0) return true;
+    return now - safeNumber(runtimeState.lastFullAutoTickAt, 0) >= Math.max(1000, safeNumber(runtimeConfig.decisionIntervalMs, 15000));
+  }
+
+  async function executeFullAutoDecision() {
+    pruneActionTimes();
+    if (runtimeState.recentActionTimes.length >= runtimeConfig.maxActionsPerMinute) {
+      RuntimeLogger.error("auto", { message: "Auto stopped because maxActionsPerMinute was exceeded", blockedReason: "rate_limit" });
+      stopAutoLoop("rate_limit");
+      return null;
+    }
+    const result = await runOnce({ source: "auto_loop" });
+    runtimeState.lastFullAutoTickAt = Date.now();
+    updateFastPurchaseQueueFromFullResult(result);
+    processAutoExecutionResult(result);
+    return result;
+  }
+
+  async function runFastPurchaseOnce() {
+    while (runtimeState.autoFastPurchaseQueue.length) {
+      const queued = runtimeState.autoFastPurchaseQueue.shift();
+      const candidate = refreshFastPurchaseCandidateForExecution(queued);
+      if (!candidate) continue;
+      const gameState = captureGameStateV2();
+      const skipReason = getFastPurchaseSkipReason(candidate, gameState);
+      if (skipReason) {
+        logFastPurchaseSkip(candidate, skipReason);
+        continue;
+      }
+      const executionResult = await ActionExecutor.execute(candidate, gameState, runtimeState.lastModelResult, Object.assign({}, runtimeConfig, { __runtimeSource: "auto_fast_purchase" }));
+      runtimeState.lastExecutionResult = executionResult;
+      runtimeState.lastFastPurchaseAt = Date.now();
+      runtimeState.lastActionAt = runtimeState.lastFastPurchaseAt;
+      renderPanelThrottled(gameState, runtimeState.lastModelResult);
+      if (isNonFatalAutoBlockReason(executionResult && executionResult.blockedReason)) continue;
+      return { gameState, modelResult: runtimeState.lastModelResult, executionResult };
+    }
+    return null;
+  }
+
+  function processAutoExecutionResult(result) {
+    const executionResult = result && result.executionResult;
+    if (shouldCountAutoAction(executionResult)) runtimeState.recentActionTimes.push(Date.now());
+    if (isAutoActionFailure(executionResult)) runtimeState.consecutiveExecutorErrors += 1;
+    else runtimeState.consecutiveExecutorErrors = 0;
+    const maxFailures = Math.max(1, safeNumber(runtimeConfig.maxConsecutiveActionFailures, 3));
+    if (runtimeState.consecutiveExecutorErrors >= maxFailures) {
+      RuntimeLogger.error("auto", { message: `Auto stopped after ${maxFailures} consecutive action failures`, blockedReason: "executor_error_limit" });
+      stopAutoLoop("executor_error_limit");
     }
   }
 
@@ -4017,14 +4381,29 @@
   function isAutoActionFailure(executionResult) {
     if (!executionResult) return false;
     if (executionResult.skipped === true) return false;
-    if (WAIT_ACTIONS.has(executionResult.action)) return false;
+    if (isWaitAction(executionResult.action)) return false;
     if (executionResult.dryRun && executionResult.ok) return false;
     if (executionResult.error) return true;
+    if (isNonFatalAutoBlockReason(executionResult.blockedReason)) return false;
     if (isPreflightBlockedReason(executionResult.blockedReason)) return true;
     return Boolean(executionResult.blockedReason);
   }
 
-  function stop() {
+  function shouldCountAutoAction(executionResult) {
+    if (!executionResult) return false;
+    if (executionResult.skipped === true) return false;
+    if (isWaitAction(executionResult.action)) return false;
+    if (isNonFatalAutoBlockReason(executionResult.blockedReason)) return false;
+    return true;
+  }
+
+  function isNonFatalAutoBlockReason(reason) {
+    const normalizedReason = safeString(reason, "");
+    return AUTO_NON_FATAL_BLOCK_REASONS.has(normalizedReason) ||
+      AUTO_RECOVERABLE_PREFLIGHT_BLOCK_REASONS.has(normalizedReason);
+  }
+
+  function stopAutoLoop(reason) {
     if (runtimeState.autoTimerId) {
       root.clearInterval(runtimeState.autoTimerId);
       runtimeState.autoTimerId = null;
@@ -4032,10 +4411,19 @@
     runtimeConfig.autoEnabled = false;
     runtimeState.autoRunning = false;
     runtimeState.actionInFlight = false;
+    runtimeState.autoFastPurchaseQueue = [];
     runtimeState.status = "stopped";
-    stopHighFrequencyClickBurst("runtime_stop");
-    RuntimeLogger.info("auto", { message: "Auto loop stopped" });
+    RuntimeLogger.info("auto", { message: `Auto loop stopped: ${reason || "stopped"}`, blockedReason: reason || null });
     renderPanel();
+    return { ok: true, autoEnabled: false, reason: reason || "stopped" };
+  }
+
+  function stop() {
+    const result = stopAutoLoop("runtime_stop");
+    stopClicker("runtime_stop");
+    stopHighFrequencyClickBurst("runtime_stop");
+    renderPanel();
+    return result;
   }
 
   function startGoldenCookieChannel() {
@@ -4067,6 +4455,7 @@
     if (runtimeConfig.goldenCookieChannelEnabled === false) return null;
     const Game = getReadyGame();
     if (!Game) return null;
+    if (!safeArray(Game.shimmers).length) return null;
     pruneGoldenCookieClickTimes();
     if (runtimeState.goldenCookieRecentClicks.length >= runtimeConfig.maxGoldenCookieClicksPerMinute) return null;
     const policyGameState = captureGameStateV2();
@@ -4079,7 +4468,7 @@
       lastResult = await ActionExecutor.execute(candidate, gameState, null, Object.assign({}, runtimeConfig, { __runtimeSource: "golden_cookie_channel" }));
       if (lastResult && lastResult.ok && runtimeConfig.dryRun === false) runtimeState.goldenCookieRecentClicks.push(Date.now());
     }
-    renderPanel();
+    if (lastResult) renderPanelThrottled();
     return lastResult;
   }
 
@@ -4329,6 +4718,7 @@
     runtimeState.autoRunning = false;
     runtimeState.actionInFlight = false;
     runtimeState.status = "stopped";
+    stopClicker("safe_mode");
     stopHighFrequencyClickBurst("safe_mode");
     RuntimeLogger.warn("safe_mode", { message: "Safe Mode enabled: dryRun=true and risky runtime flags disabled" });
     renderPanel();
@@ -4541,12 +4931,15 @@
     }
     const wizardTowerCountBefore = getWizardTowerCount(recapturedGameState);
     const previousComboAutoExecute = runtimeConfig.comboAutoExecuteEnabled;
+    const previousComboAbortOnUnexpectedBuffChange = runtimeConfig.comboAbortOnUnexpectedBuffChange;
     runtimeConfig.comboAutoExecuteEnabled = true;
+    runtimeConfig.comboAbortOnUnexpectedBuffChange = false;
     let result;
     try {
       result = await executeArmedComboPlan(runtimeState.lastModelResult, recapturedGameState, plan);
     } finally {
       runtimeConfig.comboAutoExecuteEnabled = previousComboAutoExecute;
+      runtimeConfig.comboAbortOnUnexpectedBuffChange = previousComboAbortOnUnexpectedBuffChange;
     }
     const afterGameState = captureGameStateV2();
     const wizardTowerCountAfter = getWizardTowerCount(afterGameState);
@@ -4654,7 +5047,6 @@
       confidence,
       backfire: next.backfire === true
     };
-    logUsefulCpsBuffDiagnostics("safe_fthof_readiness", buffDiagnostics);
     return readiness;
   }
 
@@ -4755,6 +5147,7 @@
   function renderPanel(gameState, modelResult) {
     const panel = runtimeState.panel || ensurePanel();
     if (!panel) return;
+    runtimeState.lastPanelRenderAt = Date.now();
     const state = gameState || runtimeState.lastGameState;
     const model = modelResult || runtimeState.lastModelResult;
     const uiState = getPanelUiState();
@@ -4771,6 +5164,12 @@
     }
     bindPanelEvents(panel);
     clampPanelPosition(panel);
+  }
+
+  function renderPanelThrottled(gameState, modelResult) {
+    const throttleMs = Math.max(0, safeNumber(runtimeConfig.panelRenderThrottleMs, 1000));
+    if (Date.now() - safeNumber(runtimeState.lastPanelRenderAt, 0) < throttleMs) return;
+    renderPanel(gameState, modelResult);
   }
 
   function renderExecutionResult(executionResult) {
@@ -4829,6 +5228,7 @@
       miniStat("dryRun", String(runtimeConfig.dryRun), runtimeConfig.dryRun ? "safe" : "live"),
       miniStat("auto", String(runtimeConfig.autoEnabled), runtimeConfig.autoEnabled ? "armed" : "safe"),
       miniStat("GC", runtimeConfig.goldenCookieChannelEnabled ? "on" : "off", runtimeConfig.goldenCookieChannelEnabled ? "armed" : "safe"),
+      miniStat("clicker", runtimeConfig.clickerEnabled ? `${formatNumber(getActiveClickerCps())}/s` : "off", runtimeConfig.clickerEnabled ? "armed" : "safe"),
       miniStat("combo", runtimeState.comboStateMachine.phase, comboBadgeKind(runtimeState.comboStateMachine.phase)),
       miniStat("best", bestAction, bestAction === "none" ? "blocked" : "ready"),
       miniStat("FtHoF", fthof, /unknown|none/.test(fthof) ? "blocked" : "ready"),
@@ -4865,6 +5265,7 @@
         row("dryRun", String(runtimeConfig.dryRun), runtimeConfig.dryRun ? "safe" : "live"),
         row("auto", String(runtimeConfig.autoEnabled), runtimeConfig.autoEnabled ? "armed" : "safe"),
         row("golden cookie channel", runtimeConfig.goldenCookieChannelEnabled ? "on" : "off", runtimeConfig.goldenCookieChannelEnabled ? "armed" : "safe"),
+        row("clicker", runtimeConfig.clickerEnabled ? `${formatNumber(getActiveClickerCps())}/s` : "off", runtimeConfig.clickerEnabled ? "armed" : "safe"),
         row("last capture", formatLastCaptureTime())
       ]),
       card("Cookies", [
@@ -4964,6 +5365,7 @@
       actionGroup("Automation", [
         ["Toggle Auto", "toggleAuto"],
         ["Toggle GC", "toggleGc"],
+        ["Toggle Clicker", "toggleClicker", runtimeConfig.clickerEnabled ? "warn" : null],
         ["Dry Run On/Off", "toggleDryRun", runtimeConfig.dryRun ? "safe" : "live"],
         ["Safe Mode", "safeMode", "safe"],
         ["Stop", "stop", "warn"]
@@ -5168,7 +5570,8 @@
     else if (action === "capture") runtimeState.lastPanelActionResult = captureAndRender();
     else if (action === "runModel") runtimeState.lastPanelActionResult = runModelOnly();
     else if (action === "runOnce") runtimeState.lastPanelActionResult = await runOnce({ source: "manual_run_once" });
-    else if (action === "toggleAuto") runtimeState.lastPanelActionResult = runtimeConfig.autoEnabled ? stop() : startAutoLoop();
+    else if (action === "toggleAuto") runtimeState.lastPanelActionResult = runtimeConfig.autoEnabled ? stopAutoLoop("toggle_auto") : startAutoLoop();
+    else if (action === "toggleClicker") runtimeState.lastPanelActionResult = toggleClicker();
     else if (action === "toggleDryRun") {
       runtimeConfig.dryRun = !runtimeConfig.dryRun;
       runtimeState.lastPanelActionResult = { ok: true, dryRun: runtimeConfig.dryRun };
@@ -5746,6 +6149,7 @@
       captureGameStateV2,
       runOnce,
       stop,
+      stopAutoLoop,
       getLastGameState: () => runtimeState.lastGameState,
       getLastModelResult: () => runtimeState.lastModelResult,
       getLastExecutionResult: () => runtimeState.lastExecutionResult,
@@ -5760,9 +6164,14 @@
         status: runtimeState.status,
         autoEnabled: runtimeConfig.autoEnabled,
         dryRun: runtimeConfig.dryRun,
+        clicker: getClickerStatus(),
         lastCaptureTime: runtimeState.lastCaptureTime,
         lastError: runtimeState.lastError
       }),
+      startClicker,
+      stopClicker,
+      toggleClicker,
+      getClickerStatus,
       startGoldenCookieChannel,
       stopGoldenCookieChannel,
       toggleGoldenCookieChannel,
@@ -5804,6 +6213,10 @@
         startHighFrequencyClickBurst,
         stopHighFrequencyClickBurst,
         clickBigCookieOnce,
+        startClicker,
+        stopClicker,
+        toggleClicker,
+        getClickerStatus,
         executeComboRecoveryPlan,
         waitForNewShimmerAfterSpell,
         buildActiveComboPlan,
@@ -5816,6 +6229,8 @@
         isPurchaseRelatedCandidate,
         shouldSkipPurchaseCandidateBecauseBulkBuyOff,
         autoTick,
+        autoLoopTick,
+        stopAutoLoop,
         getConsecutiveExecutorErrors() {
           return runtimeState.consecutiveExecutorErrors;
         },
@@ -5850,6 +6265,8 @@
           runtimeState.nextComboLedgerId = 1;
           runtimeState.candidateStability = { lastSignature: null, count: 0 };
           runtimeState.goldenCookieRecentClicks = [];
+          stopClicker("test_reset");
+          runtimeState.clickerClickCount = 0;
           stopHighFrequencyClickBurst("test_reset");
           runtimeState.comboClickBurstClickCount = 0;
           runtimeState.comboRecoveryPlan = null;
@@ -5859,6 +6276,10 @@
           runtimeState.lastExecutionResult = null;
           runtimeState.lastModelResult = null;
           runtimeState.lastGameState = null;
+          runtimeState.lastFullAutoTickAt = 0;
+          runtimeState.lastFastPurchaseAt = 0;
+          runtimeState.autoFastPurchaseQueue = [];
+          runtimeState.lastPanelRenderAt = 0;
           runtimeState.consecutiveExecutorErrors = 0;
           runtimeState.panelUiState = null;
           runtimeState.lastFtHoFCheck = null;

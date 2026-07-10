@@ -338,6 +338,23 @@ async function run() {
 
   {
     const game = createGame();
+    const runtime = loadRuntime(game);
+    runtime.config.dryRun = false;
+    runtime.config.neverSpendBelowHardReserve = false;
+    const state = runtime.captureGameStateV2();
+    const result = await runtime.ActionExecutor.execute(buildingCandidate({
+      id: "building:0:threshold:1",
+      target: { buildingId: 0, buyAmount: 1, targetCount: 1 },
+      candidateKind: "buy_to_threshold",
+      cost: 100
+    }), state, null, runtime.config);
+    assert.strictEqual(result.ok, true);
+    assert.strictEqual(result.blockedReason, null);
+    assert.strictEqual(game.ObjectsById[0].amount, 1);
+  }
+
+  {
+    const game = createGame();
     const upgrade = { id: 0, name: "Invisible upgrade", bought: 0, unlocked: 1, canBuy() { return true; }, buy() { this.bought = 1; return true; }, getPrice() { return 100; } };
     game.UpgradesById = [upgrade];
     game.UpgradesInStore = [];
@@ -673,6 +690,21 @@ async function run() {
     });
     assert.strictEqual(result.ok, false);
     assert.strictEqual(result.blockedReason, "breaks_hard_reserve");
+  }
+
+  {
+    const game = createGame();
+    const runtime = loadRuntime(game);
+    const state = runtime.captureGameStateV2();
+    state.bankReserveState.hardReserve = 2000;
+    const result = await runtime.ActionExecutor.execute(buildingCandidate({ cost: 100 }), state, null, {
+      dryRun: false,
+      autoPurchaseEnabled: true,
+      neverSpendBelowHardReserve: true
+    });
+    assert.strictEqual(result.ok, true);
+    assert.strictEqual(result.blockedReason, null);
+    assert.strictEqual(game.ObjectsById[0].amount, 1);
   }
 
   {

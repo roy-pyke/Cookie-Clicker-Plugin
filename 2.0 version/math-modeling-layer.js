@@ -201,6 +201,7 @@
     confidencePenaltyRatio: 0.35,
     riskPenaltyRatio: 0.08,
     waitCandidateLimit: 20,
+    maxStrategicWaitSeconds: 5 * 60,
     staleSnapshotSeconds: 30,
     maxExecutableThresholdBuyAmount: 100,
     comboAutomationEnabled: false,
@@ -3283,28 +3284,35 @@
     const reserve = modelState.bankReserveModel;
     const economy = modelState.economyModel;
     const reserveShortfall = Math.max(0, reserve.softReserve - economy.bank);
+    const hasImmediatePurchase = hasImmediateAffordablePurchaseCandidate(buildingCandidates, upgradeCandidates, economy);
     if (reserveShortfall > 0) {
-      waits.push(createWaitCandidate(
-        "wait:lucky-reserve",
-        "wait_for_lucky_reserve",
-        reserveShortfall,
-        estimateTimeToAfford(reserve.softReserve, economy.bank, economy.incomeProjectionSegments, economy.totalEffectiveLongIncome),
-        reserve.luckyReserve.expectedLuckyLossAtEmptyBank + reserveShortfall * 0.05,
-        "Wait to satisfy Lucky/Frenzy+Lucky reserve instead of spending bank below target.",
-        reserve.confidence,
-        reserve.riskFlags
-      ));
-      if (reserve.frenzyLuckyReserveTarget > economy.bank) {
+      const luckyReserveWaitTime = estimateTimeToAfford(reserve.softReserve, economy.bank, economy.incomeProjectionSegments, economy.totalEffectiveLongIncome);
+      if (shouldCreateReserveWait(luckyReserveWaitTime, hasImmediatePurchase, config)) {
         waits.push(createWaitCandidate(
-          "wait:frenzy-lucky-reserve",
-          "wait_for_frenzy_lucky_reserve",
-          Math.max(0, reserve.frenzyLuckyReserveTarget - economy.bank),
-          estimateTimeToAfford(reserve.frenzyLuckyReserveTarget, economy.bank, economy.incomeProjectionSegments, economy.totalEffectiveLongIncome),
-          reserve.frenzyLuckyReserveTarget * 0.02,
-          "Wait to prepare Frenzy plus Lucky bank reserve window.",
+          "wait:lucky-reserve",
+          "wait_for_lucky_reserve",
+          reserveShortfall,
+          luckyReserveWaitTime,
+          reserve.luckyReserve.expectedLuckyLossAtEmptyBank + reserveShortfall * 0.05,
+          "Wait to satisfy Lucky/Frenzy+Lucky reserve instead of spending bank below target.",
           reserve.confidence,
           reserve.riskFlags
         ));
+      }
+      if (reserve.frenzyLuckyReserveTarget > economy.bank) {
+        const frenzyLuckyWaitTime = estimateTimeToAfford(reserve.frenzyLuckyReserveTarget, economy.bank, economy.incomeProjectionSegments, economy.totalEffectiveLongIncome);
+        if (shouldCreateReserveWait(frenzyLuckyWaitTime, hasImmediatePurchase, config)) {
+          waits.push(createWaitCandidate(
+            "wait:frenzy-lucky-reserve",
+            "wait_for_frenzy_lucky_reserve",
+            Math.max(0, reserve.frenzyLuckyReserveTarget - economy.bank),
+            frenzyLuckyWaitTime,
+            reserve.frenzyLuckyReserveTarget * 0.02,
+            "Wait to prepare Frenzy plus Lucky bank reserve window.",
+            reserve.confidence,
+            reserve.riskFlags
+          ));
+        }
       }
     }
     if (modelState.buffModel.comboState.isComboActive) {
@@ -3321,6 +3329,7 @@
     }
     upgradeCandidates
       .filter((candidate) => Number.isFinite(candidate.timeToAfford) && candidate.timeToAfford > 0)
+      .filter((candidate) => isStrategicWaitWithinLimit(candidate.timeToAfford, config))
       .slice(0, config.waitCandidateLimit)
       .forEach((candidate) => {
         waits.push(createWaitCandidate(
@@ -3337,6 +3346,7 @@
       });
     chainCandidates
       .filter((candidate) => Number.isFinite(candidate.timeToComplete) && candidate.timeToComplete > 0)
+      .filter((candidate) => isStrategicWaitWithinLimit(candidate.timeToComplete, config))
       .filter((candidate) => !String(candidate.id || "").startsWith("chain:upgrade"))
       .slice(0, config.waitCandidateLimit)
       .forEach((candidate) => {
@@ -3361,7 +3371,7 @@
           candidate.riskFlags
         ));
       });
-    if (modelState.grimoireModel.forceTheHandOfFate.timeToCast > 0 && modelState.grimoireModel.forceTheHandOfFate.timeToCast < Infinity) {
+    if (isStrategicWaitWithinLimit(modelState.grimoireModel.forceTheHandOfFate.timeToCast, config)) {
       waits.push(createWaitCandidate(
         "wait:grimoire:fthof-magic",
         "wait_for_fthof_magic",
@@ -3373,7 +3383,7 @@
         modelState.grimoireModel.riskFlags
       ));
     }
-    if (modelState.sugarLumpModel.timeToRipe != null) {
+    if (isStrategicWaitWithinLimit(modelState.sugarLumpModel.timeToRipe, config)) {
       waits.push(createWaitCandidate(
         "wait:sugar-lump-ripe",
         "wait_for_sugar_lump_maturity",
@@ -3385,7 +3395,7 @@
         modelState.sugarLumpModel.riskFlags
       ));
     }
-    if (modelState.ascensionModel.ascensionPressure > 0.7) {
+    if (modelState.ascensionModel.ascensionPressure > 0.7 && isStrategicWaitWithinLimit(Math.max(60, modelState.ascensionModel.effectivePlanningHorizon * 0.1), config)) {
       waits.push(createWaitCandidate(
         "wait:ascension-threshold",
         "wait_for_ascension_threshold",
@@ -3398,6 +3408,32 @@
       ));
     }
     return waits;
+  }
+
+  function hasImmediateAffordablePurchaseCandidate(buildingCandidates, upgradeCandidates, economy) {
+    const bank = safeNonNegative(economy && economy.bank, 0);
+    return normalizeArray(buildingCandidates).concat(normalizeArray(upgradeCandidates)).some((candidate) => {
+      if (!candidate || !["buy_building", "buy_upgrade"].includes(candidate.action)) return false;
+      if (candidate.confidence === "unknown" || candidate.confidence === "unsafe") return false;
+      if (safeNonNegative(candidate.cost, Infinity) > bank) return false;
+      if (finiteOr(candidate.timeToAfford, 0) > 1e-9) return false;
+      if (candidate.action === "buy_building") {
+        const amount = safeNonNegative(candidate.buyAmount == null ? getPath(candidate, ["target", "buyAmount"]) : candidate.buyAmount, 1);
+        return amount === 1;
+      }
+      return true;
+    });
+  }
+
+  function shouldCreateReserveWait(waitTime, hasImmediatePurchase, config) {
+    return !hasImmediatePurchase || isStrategicWaitWithinLimit(waitTime, config);
+  }
+
+  function isStrategicWaitWithinLimit(seconds, config) {
+    const waitTime = Number(seconds);
+    if (!Number.isFinite(waitTime) || waitTime <= 0) return false;
+    const limit = safeNonNegative(config.maxStrategicWaitSeconds, 5 * 60);
+    return limit <= 0 || waitTime <= limit;
   }
 
   function createWaitCandidate(id, action, targetShortfall, waitTime, expectedValue, reason, confidence, riskFlags, targetMeta) {
@@ -3515,7 +3551,7 @@
     if (candidate.action === "cast_spell" && (automation.autoSpellEnabled !== true || safety.doNotCastBadSpells !== false && candidate.riskFlags.includes(RISK_FLAGS.spellBackfireRisk))) {
       blockedReasons.push("spell execution blocked by autoSpellEnabled or spell safety");
     }
-    if (["buy_building", "buy_upgrade"].includes(candidate.action) && finiteOr(candidate.timeToAfford, 0) > 1e-9) {
+    if (isPurchaseLikeCandidate(candidate) && finiteOr(candidate.timeToAfford, 0) > 1e-9) {
       blockedReasons.push("purchase is not currently affordable");
     }
     if (candidate.action === "click_shimmer" && /wrath/i.test(safeId(candidate.target)) && safety.doNotClickWrathDuringUnsafeState !== false) {
@@ -3524,10 +3560,10 @@
     if (candidate.action === "prepare_ascension" && safety.doNotAscendAutomaticallyWithoutApproval !== false) {
       blockedReasons.push("ascension blocked by safety approval rule");
     }
-    if (automation.autoPurchaseEnabled === false && ["buy_building", "buy_upgrade", "advance_chain", "buy_to_threshold"].includes(candidate.action)) {
+    if (automation.autoPurchaseEnabled === false && isPurchaseLikeCandidate(candidate)) {
       blockedReasons.push("purchase execution blocked by autoPurchaseEnabled=false");
     }
-    if (safeNonNegative(automation.decisionCooldown, 0) > 0 && ["buy_building", "buy_upgrade"].includes(candidate.action)) {
+    if (safeNonNegative(automation.decisionCooldown, 0) > 0 && isPurchaseLikeCandidate(candidate)) {
       blockedReasons.push("decision cooldown active");
       candidate.riskFlags.push(RISK_FLAGS.purchaseCooldown);
     }
@@ -3539,6 +3575,12 @@
       candidate.executable = true;
       candidate.blockedReason = null;
     }
+  }
+
+  function isPurchaseLikeCandidate(candidate) {
+    if (!candidate) return false;
+    if (["building", "upgrade", "chain"].includes(candidate.type)) return true;
+    return ["buy_building", "buy_upgrade", "advance_chain", "buy_to_threshold", "bulk_buy", "purchase"].includes(candidate.action);
   }
 
   function ensureCandidateScoringFields(candidate) {
@@ -3635,7 +3677,6 @@
 
   function scoreWaitCandidate(candidate, normalized, modelState, config) {
     const waitTime = finiteOr(candidate.timeToComplete, config.planningHorizonSeconds);
-    const incomeDuringWait = integrateIncomeForSeconds(modelState.economyModel.incomeProjectionSegments, waitTime, modelState.economyModel.totalEffectiveLongIncome);
     const expectedLuckyRecovery = candidate.isReserveRestoring ? modelState.bankReserveModel.luckyReserve.expectedLuckyLossAtEmptyBank * clamp01(candidate.recoveredReserve / Math.max(1, modelState.bankReserveModel.softReserve)) : 0;
     const expectedComboReadinessRecovery = candidate.isReserveRestoring ? safeNonNegative(candidate.recoveredReserve, 0) * 0.02 : 0;
     const safetyMarginValue = candidate.isReserveRestoring ? safeNonNegative(candidate.recoveredReserve, 0) * 0.01 : 0;
@@ -3647,14 +3688,14 @@
       expectedComboReadinessRecovery,
       safetyMarginValue,
       chainCompletionPotential,
-      timingAlignmentValue: modelState.buffModel.comboState.isComboActive ? modelState.buffModel.comboState.estimatedValue * 0.1 : 0,
-      incomeEarnedWhileWaiting: incomeDuringWait
+      timingAlignmentValue: modelState.buffModel.comboState.isComboActive ? modelState.buffModel.comboState.estimatedValue * 0.1 : 0
     };
     const bestSkippedGain = candidate.bestSkippedCandidate ? safeNonNegative(candidate.bestSkippedCandidate.horizonGain, 0) : 0;
     candidate.waitOpportunityCost = candidate.isReserveRestoring ? bestSkippedGain * Math.min(1, waitTime / Math.max(1, config.planningHorizonSeconds)) : bestSkippedGain * 0.1;
     const negative = {
       waitOpportunityCost: candidate.waitOpportunityCost,
       delayedPurchaseOpportunityCost: bestSkippedGain * 0.05,
+      waitDurationOpportunityCost: candidate.isReserveRestoring ? 0 : modelState.economyModel.totalEffectiveLongIncome * Math.min(waitTime, config.planningHorizonSeconds) * 0.25,
       missedShimmerRisk: modelState.shimmerModel.goldenCookiesOnScreen > 0 ? modelState.economyModel.baseCps * 60 : 0,
       staleStateRisk: normalizeArray(modelState.riskFlags).includes(RISK_FLAGS.staleSnapshot) ? 1000 : 0,
       riskPenalty: normalizeArray(candidate.riskFlags).length * 100,
@@ -5298,7 +5339,7 @@
     const hardShortfall = Math.max(0, reserveModel.hardReserve - bankAfterCandidatePurchase);
     const consumesReserve = candidate.isReserveConsuming === true;
     const restoresReserve = candidate.isReserveRestoring === true;
-    const breaksHardReserve = consumesReserve && bankAfterCandidatePurchase < reserveModel.hardReserve;
+    const breaksHardReserve = consumesReserve && economyModel.bank >= reserveModel.hardReserve && bankAfterCandidatePurchase < reserveModel.hardReserve;
     const breaksSoftReserve = consumesReserve && bankAfterCandidatePurchase < reserveModel.softReserve;
     const softShortfall = breaksSoftReserve ? reserveShortfallAfter : 0;
     const expectedLuckyLoss = breaksSoftReserve ? reserveModel.luckyReserve.expectedLuckyLossAtEmptyBank * clamp01(softShortfall / Math.max(1, reserveModel.softReserve)) : 0;

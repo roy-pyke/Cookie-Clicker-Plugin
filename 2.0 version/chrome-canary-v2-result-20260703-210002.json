@@ -1,0 +1,1808 @@
+{
+  "generatedAt": "2026-07-04T04:15:41.273Z",
+  "environment": {
+    "browser": "Google Chrome Canary",
+    "remoteDebuggingPort": 9350,
+    "isolatedProfile": "/tmp/cookie-clicker-canary-v2-20260703-210002",
+    "pageUrl": "https://orteil.dashnet.org/cookieclicker/?codex=1783138538411",
+    "gameVersion": 2.058
+  },
+  "files": {
+    "saveBackup": "/Users/ruiwang/Documents/Cookie Clicker Plugin/2.0 version/cookie-clicker-save-backup-20260703-210002.txt",
+    "userscript": "/Users/ruiwang/Documents/Cookie Clicker Plugin/2.0 version/cookie-clicker-v2.user.js",
+    "source": "/Users/ruiwang/Documents/Cookie Clicker Plugin/2.0 version/runtime-adapter.js"
+  },
+  "finalCanarySmoke": {
+    "importSnapshot": {
+      "title": "6.493 decillion 块饼干 - Cookie Clicker",
+      "version": 2.058,
+      "bakeryName": "虚空",
+      "seed": "igjtw",
+      "cookies": 6.493339155092295e+33,
+      "cookiesPs": 1.3959541385471078e+29,
+      "wizardTowers": 314,
+      "spellsCastTotal": 20,
+      "magic": 29.631730209563088,
+      "magicM": 81,
+      "buildingCounts": [
+        446,
+        471,
+        391,
+        380,
+        355,
+        339,
+        373,
+        314,
+        281,
+        260,
+        282,
+        284,
+        209,
+        216,
+        189,
+        187,
+        161,
+        132,
+        111,
+        80
+      ]
+    },
+    "calibration": {
+      "verdict": "usable",
+      "problems": []
+    },
+    "prediction": {
+      "seed": "igjtw",
+      "totalSpellCount": 20,
+      "currentSeason": "none",
+      "next": {
+        "offset": 1,
+        "outcome": "Lucky",
+        "backfire": false,
+        "probability": 0.85,
+        "isClickBuff": false,
+        "isCpsBuff": false,
+        "isNegative": false,
+        "valueTier": "C",
+        "seedUsed": "igjtw/20",
+        "spellOffset": 20,
+        "failChance": 0.15,
+        "internalOutcome": "multiply cookies",
+        "randomTrace": [
+          {
+            "offset": 1,
+            "label": "fail_roll",
+            "value": 0.14296630253721135
+          },
+          {
+            "offset": 1,
+            "label": "shimmer_x",
+            "value": 0.9301701048543484
+          },
+          {
+            "offset": 1,
+            "label": "shimmer_y",
+            "value": 0.597553239294594
+          },
+          {
+            "offset": 1,
+            "label": "success_cookie_storm_roll",
+            "value": 0.47215453954352926
+          },
+          {
+            "offset": 1,
+            "label": "success_building_special_roll",
+            "value": 0.7136228439636012
+          },
+          {
+            "offset": 1,
+            "label": "success_cookie_storm_drop_roll",
+            "value": 0.7052546861547037
+          },
+          {
+            "offset": 1,
+            "label": "success_free_sugar_lump_roll",
+            "value": 0.5807003764935783
+          },
+          {
+            "offset": 1,
+            "label": "success_choice",
+            "value": 0.38285664947766707
+          }
+        ],
+        "branchTrace": [
+          {
+            "offset": 1,
+            "branch": "success",
+            "failChance": 0.15,
+            "failRoll": 0.14296630253721135
+          },
+          {
+            "offset": 1,
+            "branch": "success_choice",
+            "choice": "multiply cookies",
+            "choiceIndex": 1,
+            "choices": [
+              "frenzy",
+              "multiply cookies",
+              "click frenzy"
+            ]
+          }
+        ]
+      },
+      "second": {
+        "offset": 2,
+        "outcome": "Frenzy",
+        "backfire": false,
+        "probability": 0.85,
+        "isClickBuff": false,
+        "isCpsBuff": true,
+        "isNegative": false,
+        "valueTier": "B",
+        "seedUsed": "igjtw/21",
+        "spellOffset": 21,
+        "failChance": 0.15,
+        "internalOutcome": "frenzy",
+        "randomTrace": [
+          {
+            "offset": 2,
+            "label": "fail_roll",
+            "value": 0.12921937508088358
+          },
+          {
+            "offset": 2,
+            "label": "shimmer_x",
+            "value": 0.34219001317996167
+          },
+          {
+            "offset": 2,
+            "label": "shimmer_y",
+            "value": 0.6903021114802199
+          },
+          {
+            "offset": 2,
+            "label": "success_cookie_storm_roll",
+            "value": 0.4596987123291662
+          },
+          {
+            "offset": 2,
+            "label": "success_building_special_roll",
+            "value": 0.4873730604519031
+          },
+          {
+            "offset": 2,
+            "label": "success_cookie_storm_drop_roll",
+            "value": 0.5987856963513613
+          },
+          {
+            "offset": 2,
+            "label": "success_free_sugar_lump_roll",
+            "value": 0.30527126531708715
+          },
+          {
+            "offset": 2,
+            "label": "success_choice",
+            "value": 0.12488370745232144
+          }
+        ],
+        "branchTrace": [
+          {
+            "offset": 2,
+            "branch": "success",
+            "failChance": 0.15,
+            "failRoll": 0.12921937508088358
+          },
+          {
+            "offset": 2,
+            "branch": "success_choice",
+            "choice": "frenzy",
+            "choiceIndex": 0,
+            "choices": [
+              "frenzy",
+              "multiply cookies",
+              "click frenzy"
+            ]
+          }
+        ]
+      }
+    },
+    "comparison": {
+      "ok": false,
+      "blockedReason": "no_non_mutating_cookie_clicker_fthof_comparison_api",
+      "exactPredictionStillAvailable": true
+    },
+    "dryRun": {
+      "result": {},
+      "buildingCountsUnchanged": true,
+      "spellsUnchanged": true,
+      "wizardTowersUnchanged": true,
+      "cookiesDelta": 0,
+      "lastExecution": {
+        "ok": true,
+        "dryRun": true,
+        "action": "wait_for_next_chain_upgrade",
+        "candidateId": "wait:next-chain-upgrade:chain:building-threshold:1:600",
+        "target": {
+          "shortfall": 8.605094863047633e+38
+        },
+        "method": "blocked",
+        "beforeSnapshotSummary": {
+          "cookies": 6.493339155092295e+33,
+          "bank": 6.493339155092295e+33,
+          "baseCps": 1.3959541385471078e+29,
+          "liveCps": 1.3959541385471078e+29,
+          "buildingCounts": [
+            446,
+            471,
+            391,
+            380,
+            355,
+            339,
+            373,
+            314,
+            281,
+            260,
+            282,
+            284,
+            209,
+            216,
+            189,
+            187,
+            161,
+            132,
+            111,
+            80
+          ],
+          "ownedUpgradeCount": 0,
+          "storeUpgradeCount": 13,
+          "shimmerCount": 0
+        },
+        "afterSnapshotSummary": null,
+        "message": "Wait for next-chain-upgrade target {\"buildingId\":1,\"currentCount\":471,\"targetCount\":600,\"missingCount\":129,\"estimat. Wait candidate scored as an active timing/reserve decision. Horizon net 1.374e+39, ROI 1.374e+39, score 1.374e+39.",
+        "blockedReason": null,
+        "error": null
+      },
+      "lastModelSummary": {
+        "modelVersion": "2.0.0-math.1",
+        "bestAction": "wait_for_next_chain_upgrade",
+        "bestCandidateId": "wait:next-chain-upgrade:chain:building-threshold:1:600"
+      }
+    },
+    "panel": {
+      "exists": true,
+      "tabs": [
+        "Main",
+        "Combo",
+        "FtHoF",
+        "Actions",
+        "Audit",
+        "Logs"
+      ],
+      "controls": [
+        "−",
+        "▣",
+        "×",
+        "Copy Logs",
+        "Clear Logs",
+        "Copy Action Ledger",
+        "Copy Combo Ledger"
+      ],
+      "textSample": "Cookie Clicker V2\n−\n▣\n×\ndryRun\ntrue\nauto\nfalse\nGC\noff\ncombo\nIDLE\nbest\nwait\nFtHoF\nLucky exact\nbuffs\nnone\nMain\nCombo\nFtHoF\nActions\nAudit\nLogs\nRecent Logs\ninfo:executor:Wait for next-chain-upgrade target {\"buildingId\":1,\"currentCount\":471,\"targetCount\":600,\"missingCount\":129,\"estimat. Wait candidate sc"
+    }
+  },
+  "focusedRegression": {
+    "startedAt": "2026-07-04T04:12:11.947Z",
+    "canaryPort": 9350,
+    "saveBackupPath": "/Users/ruiwang/Documents/Cookie Clicker Plugin/2.0 version/cookie-clicker-save-backup-20260703-210002.txt",
+    "scriptPath": "/Users/ruiwang/Documents/Cookie Clicker Plugin/2.0 version/cookie-clicker-v2.user.js",
+    "tests": {
+      "singleBuildingBuy": {
+        "before": {
+          "amount": 446,
+          "cookies": 6.480106392885272e+33,
+          "buyMode": 1
+        },
+        "candidate": {
+          "id": "regression:buy-building:cursor:1",
+          "action": "buy_building",
+          "target": {
+            "buildingId": 0,
+            "name": "Cursor",
+            "buyAmount": 1
+          },
+          "cost": 4.324987412515788e+27,
+          "candidateKind": "single_building_buy",
+          "riskFlags": [],
+          "confidence": "high"
+        },
+        "result": {
+          "ok": true,
+          "dryRun": false,
+          "action": "buy_building",
+          "candidateId": "regression:buy-building:cursor:1",
+          "target": {
+            "buildingId": 0,
+            "name": "Cursor",
+            "buyAmount": 1
+          },
+          "method": "game_api",
+          "beforeSnapshotSummary": {
+            "cookies": 6.480106392885272e+33,
+            "bank": 6.480106392885272e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "afterSnapshotSummary": {
+            "cookies": 6.480102067897859e+33,
+            "bank": 6.480102067897859e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              447,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "message": "Building purchase verified",
+          "blockedReason": null,
+          "error": null
+        },
+        "after": {
+          "amount": 447,
+          "cookies": 6.480102067897859e+33,
+          "buyMode": 1
+        },
+        "amountDelta": 1,
+        "cookiesDelta": -4.3249874126337753e+27
+      },
+      "upgradeBuy": {
+        "before": {
+          "cookies": 6.455425664839664e+33,
+          "storeNames": [
+            "Festive biscuit",
+            "Ghostly biscuit",
+            "Lovesick biscuit",
+            "Fool's biscuit",
+            "Bunny biscuit",
+            "Golden switch [off]",
+            "Milk selector",
+            "Background selector",
+            "One mind",
+            "Butterscotch cookies",
+            "Speculaas",
+            "Kitten assistants to the regional manager",
+            "Kitten marketeers"
+          ],
+          "target": {
+            "id": 69,
+            "order": 15000.069,
+            "name": "One mind",
+            "bought": false,
+            "canBuy": true,
+            "inStore": true,
+            "price": 15840000000000000
+          }
+        },
+        "candidate": {
+          "id": "regression:buy-upgrade:one-mind",
+          "action": "buy_upgrade",
+          "target": {
+            "id": 69,
+            "name": "One mind",
+            "type": "research",
+            "pool": "tech"
+          },
+          "cost": 15840000000000000,
+          "riskFlags": [],
+          "confidence": "high",
+          "effectType": "research"
+        },
+        "result": {
+          "ok": true,
+          "dryRun": false,
+          "action": "buy_upgrade",
+          "candidateId": "regression:buy-upgrade:one-mind",
+          "target": {
+            "id": 69,
+            "name": "One mind",
+            "type": "research",
+            "pool": "tech"
+          },
+          "method": "game_api",
+          "beforeSnapshotSummary": {
+            "cookies": 6.455425664839664e+33,
+            "bank": 6.455425664839664e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "afterSnapshotSummary": {
+            "cookies": 6.455425664839664e+33,
+            "bank": 6.455425664839664e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "message": "Upgrade purchase verified",
+          "blockedReason": null,
+          "error": null
+        },
+        "after": {
+          "cookies": 6.455425664839664e+33,
+          "targetBought": true,
+          "targetInStore": true,
+          "storeNames": [
+            "Festive biscuit",
+            "Ghostly biscuit",
+            "Lovesick biscuit",
+            "Fool's biscuit",
+            "Bunny biscuit",
+            "Golden switch [off]",
+            "Milk selector",
+            "Background selector",
+            "One mind",
+            "Butterscotch cookies",
+            "Speculaas",
+            "Kitten assistants to the regional manager",
+            "Kitten marketeers"
+          ]
+        },
+        "cookiesDelta": 0,
+        "postDelayVerification": {
+          "bought": true,
+          "inStore": false,
+          "storeNames": [
+            "Festive biscuit",
+            "Ghostly biscuit",
+            "Lovesick biscuit",
+            "Fool's biscuit",
+            "Bunny biscuit",
+            "Golden switch [off]",
+            "Milk selector",
+            "Background selector",
+            "Butterscotch cookies",
+            "Speculaas",
+            "Kitten assistants to the regional manager",
+            "Kitten marketeers"
+          ],
+          "upgradesOwnedValue": 339,
+          "wrinklersPopped": 0,
+          "elderWrath": 1,
+          "promptVisible": true,
+          "promptText": "x"
+        }
+      }
+    },
+    "completedAt": "2026-07-04T04:12:16.348Z"
+  },
+  "preFixDestructiveSweep": {
+    "startedAt": "2026-07-04T04:08:27.023Z",
+    "scenarios": {
+      "blocking": {
+        "bulkBuy": {
+          "ok": false,
+          "dryRun": false,
+          "action": "buy_building",
+          "candidateId": "canary:building:0:x10",
+          "method": "blocked",
+          "message": "Bulk building buy execution is disabled",
+          "blockedReason": "bulk_buy_not_enabled",
+          "error": null,
+          "before": {
+            "cookies": 6.46561965185697e+33,
+            "bank": 6.46561965185697e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": null
+        },
+        "castAutoSpellOff": {
+          "ok": false,
+          "dryRun": false,
+          "action": "cast_spell",
+          "candidateId": "canary:block:autoSpell",
+          "method": "blocked",
+          "message": "Spell casting blocked by autoSpellEnabled=false",
+          "blockedReason": "autoSpellEnabled=false",
+          "error": null,
+          "before": {
+            "cookies": 6.46561965185697e+33,
+            "bank": 6.46561965185697e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": null
+        },
+        "castAllowOff": {
+          "ok": false,
+          "dryRun": false,
+          "action": "cast_spell",
+          "candidateId": "canary:block:allowFtHoF",
+          "method": "blocked",
+          "message": "FtHoF casting is disabled",
+          "blockedReason": "allowFtHoFCast=false",
+          "error": null,
+          "before": {
+            "cookies": 6.46561965185697e+33,
+            "bank": 6.46561965185697e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": null
+        },
+        "castInsufficientMagic": {
+          "ok": false,
+          "dryRun": false,
+          "action": "cast_spell",
+          "candidateId": "canary:block:magic",
+          "method": "blocked",
+          "message": "Current magic is below FtHoF cost",
+          "blockedReason": "insufficient_magic",
+          "error": null,
+          "wizardTowerCountTrace": {
+            "beforeCandidateExecution": 314,
+            "afterNavigation": 314,
+            "beforeCast": null,
+            "afterSpellCast": null,
+            "afterSpawnedShimmerClick": null,
+            "finalAfterSnapshot": null
+          },
+          "before": {
+            "cookies": 6.46561965185697e+33,
+            "bank": 6.46561965185697e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": null
+        },
+        "wizardSellBlocked": {
+          "ok": false,
+          "dryRun": false,
+          "action": "sell_wizard_towers_for_dualcast",
+          "candidateId": "canary:block:wizard-sell",
+          "method": "blocked",
+          "message": "Wizard Tower dual-cast selling is disabled",
+          "blockedReason": "allowWizardTowerSellForDualCast=false",
+          "error": null,
+          "before": {
+            "cookies": 6.46561965185697e+33,
+            "bank": 6.46561965185697e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": null
+        },
+        "godzamokBlocked": {
+          "ok": false,
+          "dryRun": false,
+          "action": "sell_buildings_for_godzamok",
+          "candidateId": "canary:godzamok-sell-small",
+          "method": "blocked",
+          "message": "Godzamok selling blocked; navigation ok",
+          "blockedReason": "allowGodzamokSell=false",
+          "error": null,
+          "before": {
+            "cookies": 6.46561965185697e+33,
+            "bank": 6.46561965185697e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": null
+        },
+        "clickBurstBlocked": {
+          "ok": false,
+          "dryRun": false,
+          "action": "high_frequency_click_burst",
+          "candidateId": "canary:block:burst",
+          "method": "blocked",
+          "message": "High-frequency click burst is disabled",
+          "blockedReason": "allowHighFrequencyClickBurst=false",
+          "error": null,
+          "before": {
+            "cookies": 6.46561965185697e+33,
+            "bank": 6.46561965185697e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": null
+        }
+      },
+      "safeMode": {
+        "result": {
+          "ok": true,
+          "dryRun": true,
+          "message": "Safe Mode enabled"
+        },
+        "configAfter": {
+          "dryRun": true,
+          "autoEnabled": false,
+          "autoSpellEnabled": false,
+          "comboAutoExecuteEnabled": false,
+          "allowFtHoFCast": false,
+          "allowFtHoFDualCast": false,
+          "allowWizardTowerSellForDualCast": false,
+          "allowGodzamokSell": false,
+          "allowComboBuildingQuantityActions": false,
+          "allowHighFrequencyClickBurst": false,
+          "allowBulkBuildingBuyExecution": false,
+          "allowSugarLumpSpend": false,
+          "allowAscension": false
+        }
+      },
+      "safeFtHoFPanel": {
+        "setup": {
+          "ok": true,
+          "dryRun": true,
+          "allowFtHoFCast": true
+        },
+        "checkFtHoF": {
+          "ok": true,
+          "outcome": "Lucky",
+          "second": "Frenzy",
+          "confidence": "exact",
+          "spellCost": 58,
+          "currentMagic": 29.62193280327879,
+          "runtimeVerified": true
+        },
+        "checkBuffs": {
+          "ok": true,
+          "usefulCpsBuffActive": false,
+          "usefulCpsBuff": false,
+          "usefulCpsBuffNames": [],
+          "rawActiveBuffNames": [],
+          "usefulBuffs": [],
+          "buffs": []
+        },
+        "planSafe": {
+          "ok": false,
+          "blockedReason": "useful_cps_buff_required, next_fthof_not_click_frenzy, insufficient_magic",
+          "readiness": {
+            "ready": false,
+            "reason": "useful_cps_buff_required, next_fthof_not_click_frenzy, insufficient_magic",
+            "usefulCpsBuff": false,
+            "nextOutcome": "Lucky",
+            "confidence": "exact",
+            "magicEnough": false,
+            "nextFtHoFValuable": false,
+            "nextFtHoFClickFrenzyExact": false
+          }
+        },
+        "armSafe": {
+          "ok": false,
+          "blockedReason": "useful_cps_buff_required, next_fthof_not_click_frenzy, insufficient_magic"
+        },
+        "castSafe": {
+          "ok": false,
+          "blockedReason": "no_armed_safe_fthof_plan",
+          "message": "Cast Armed FtHoF requires an armed safe FtHoF plan"
+        }
+      },
+      "singleBuildingBuy": {
+        "before": {
+          "cursor": 446,
+          "cookies": 6.465752234922552e+33
+        },
+        "result": {
+          "ok": true,
+          "dryRun": false,
+          "action": "buy_building",
+          "candidateId": "canary:building:0:x1",
+          "method": "dom_click",
+          "message": "Building purchase verified",
+          "blockedReason": null,
+          "error": null,
+          "before": {
+            "cookies": 6.465752234922552e+33,
+            "bank": 6.465752234922552e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": {
+            "cookies": 6.465742936199614e+33,
+            "bank": 6.465742936199614e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              448,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          }
+        },
+        "after": {
+          "cursor": 448,
+          "cookies": 6.465742936199614e+33
+        },
+        "verified": false
+      },
+      "upgradeBuy": {
+        "selected": {
+          "id": 69,
+          "name": "One mind",
+          "price": 15840000000000000
+        },
+        "beforeStoreCount": 13,
+        "result": {
+          "ok": false,
+          "dryRun": false,
+          "action": "buy_upgrade",
+          "candidateId": "canary:upgrade:69",
+          "method": "blocked",
+          "message": "Upgrade does not exist",
+          "blockedReason": "upgrade_missing",
+          "error": null,
+          "before": {
+            "cookies": 6.465808049790773e+33,
+            "bank": 6.465808049790773e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": null
+        },
+        "after": {
+          "bought": false,
+          "inStore": true,
+          "storeCount": 13
+        },
+        "verified": false
+      },
+      "realFtHoF": {
+        "prediction": {
+          "outcome": "Lucky",
+          "second": "Frenzy",
+          "confidence": "exact",
+          "spellCost": 58,
+          "magic": 81,
+          "spells": 20,
+          "runtimeVerified": true
+        },
+        "before": {
+          "spells": 20,
+          "magic": 81,
+          "wizardTowers": 314,
+          "cookies": 6.465872710680346e+33
+        },
+        "result": {
+          "ok": true,
+          "dryRun": false,
+          "action": "cast_spell",
+          "candidateId": "canary:fthof-real",
+          "method": "game_api",
+          "message": "FtHoF cast and spawned shimmer click verified",
+          "blockedReason": null,
+          "error": null,
+          "clickedShimmer": {
+            "id": "8944",
+            "type": "golden_cookie"
+          },
+          "wizardTowerCountTrace": {
+            "beforeCandidateExecution": 314,
+            "afterNavigation": 314,
+            "beforeCast": 314,
+            "afterSpellCast": 314,
+            "afterSpawnedShimmerClick": 314,
+            "finalAfterSnapshot": 314
+          },
+          "before": {
+            "cookies": 6.465872710680346e+33,
+            "bank": 6.465872710680346e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": {
+            "cookies": 6.59220025254201e+33,
+            "bank": 6.59220025254201e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "finalAfter": {
+            "cookies": 6.59220025254201e+33,
+            "bank": 6.59220025254201e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          }
+        },
+        "after": {
+          "spells": 21,
+          "magic": 23.00959256303724,
+          "wizardTowers": 314,
+          "cookies": 6.592247040520477e+33,
+          "shimmers": [],
+          "buffs": []
+        },
+        "verified": true
+      },
+      "wizardSellRecovery": {
+        "before": {
+          "wizardTowers": 314
+        },
+        "sell": {
+          "ok": true,
+          "dryRun": false,
+          "action": "sell_wizard_towers_for_dualcast",
+          "candidateId": "canary:wizard-sell-one",
+          "method": "game_api",
+          "message": "Wizard Tower dual-cast sale verified",
+          "blockedReason": null,
+          "error": null,
+          "sold": {
+            "ok": true,
+            "method": "game_api",
+            "blockedReason": null,
+            "reason": "lower max magic for second FtHoF",
+            "beforeAmount": 314,
+            "afterAmount": 313,
+            "amount": 1
+          },
+          "before": {
+            "cookies": 6.465947965373605e+33,
+            "bank": 6.465947965373605e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": {
+            "cookies": 6.465948901233883e+33,
+            "bank": 6.465948901233883e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              313,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          }
+        },
+        "afterSell": {
+          "wizardTowers": 313
+        },
+        "recovery": {
+          "ok": true,
+          "dryRun": false,
+          "action": "combo_recovery",
+          "candidateId": "canary:combo-recovery",
+          "method": "game_api",
+          "message": "Combo recovery verified",
+          "blockedReason": null,
+          "error": null,
+          "failedBuildings": [],
+          "before": {
+            "cookies": 6.465948901233883e+33,
+            "bank": 6.465948901233883e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              313,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": {
+            "cookies": 6.4659456460677e+33,
+            "bank": 6.4659456460677e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          }
+        },
+        "afterRecovery": {
+          "wizardTowers": 314
+        },
+        "verified": true
+      },
+      "godzamokSellRecovery": {
+        "naturalGodzamokSlotted": false,
+        "sellPlan": [
+          {
+            "buildingId": 2,
+            "buildingName": "Farm",
+            "amount": 1
+          },
+          {
+            "buildingId": 3,
+            "buildingName": "Mine",
+            "amount": 1
+          },
+          {
+            "buildingId": 4,
+            "buildingName": "Factory",
+            "amount": 1
+          },
+          {
+            "buildingId": 5,
+            "buildingName": "Bank",
+            "amount": 1
+          },
+          {
+            "buildingId": 8,
+            "buildingName": "Shipment",
+            "amount": 1
+          }
+        ],
+        "before": {
+          "counts": [
+            391,
+            380,
+            355,
+            339,
+            281
+          ]
+        },
+        "sell": {
+          "ok": true,
+          "dryRun": false,
+          "action": "sell_buildings_for_godzamok",
+          "candidateId": "canary:godzamok-sell-small",
+          "method": "game_api",
+          "message": "Godzamok sell plan verified",
+          "blockedReason": null,
+          "error": null,
+          "sold": [
+            {
+              "buildingId": 2,
+              "buildingName": "Farm",
+              "amount": 1,
+              "ok": true,
+              "method": "game_api",
+              "blockedReason": null,
+              "reason": "godzamok_combo_sell",
+              "beforeAmount": 391,
+              "afterAmount": 390
+            },
+            {
+              "buildingId": 3,
+              "buildingName": "Mine",
+              "amount": 1,
+              "ok": true,
+              "method": "game_api",
+              "blockedReason": null,
+              "reason": "godzamok_combo_sell",
+              "beforeAmount": 380,
+              "afterAmount": 379
+            },
+            {
+              "buildingId": 4,
+              "buildingName": "Factory",
+              "amount": 1,
+              "ok": true,
+              "method": "game_api",
+              "blockedReason": null,
+              "reason": "godzamok_combo_sell",
+              "beforeAmount": 355,
+              "afterAmount": 354
+            },
+            {
+              "buildingId": 5,
+              "buildingName": "Bank",
+              "amount": 1,
+              "ok": true,
+              "method": "game_api",
+              "blockedReason": null,
+              "reason": "godzamok_combo_sell",
+              "beforeAmount": 339,
+              "afterAmount": 338
+            },
+            {
+              "buildingId": 8,
+              "buildingName": "Shipment",
+              "amount": 1,
+              "ok": true,
+              "method": "game_api",
+              "blockedReason": null,
+              "reason": "godzamok_combo_sell",
+              "beforeAmount": 281,
+              "afterAmount": 280
+            }
+          ],
+          "soldCount": 5,
+          "burstResult": {
+            "ok": true,
+            "blockedReason": null,
+            "message": "High-frequency click burst started"
+          },
+          "before": {
+            "cookies": 6.466008842720431e+33,
+            "bank": 6.466008842720431e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": {
+            "cookies": 6.466035198932219e+33,
+            "bank": 6.466035198932219e+33,
+            "baseCps": 1.4036393540184905e+29,
+            "liveCps": 1.4036393540184905e+29,
+            "buildingCounts": [
+              446,
+              471,
+              390,
+              379,
+              354,
+              338,
+              373,
+              314,
+              280,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          }
+        },
+        "afterSell": {
+          "counts": [
+            390,
+            379,
+            354,
+            338,
+            280
+          ]
+        },
+        "recovery": {
+          "ok": true,
+          "dryRun": false,
+          "action": "combo_recovery",
+          "candidateId": "canary:combo-recovery",
+          "method": "game_api",
+          "message": "Combo recovery verified",
+          "blockedReason": null,
+          "error": null,
+          "failedBuildings": [],
+          "before": {
+            "cookies": 6.466249365778927e+33,
+            "bank": 6.466249365778927e+33,
+            "baseCps": 1.4401123570902726e+29,
+            "liveCps": 1.4401123570902726e+29,
+            "buildingCounts": [
+              446,
+              471,
+              390,
+              379,
+              354,
+              338,
+              373,
+              314,
+              280,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          },
+          "after": {
+            "cookies": 6.466246304361494e+33,
+            "bank": 6.466246304361494e+33,
+            "baseCps": 1.4401123570902726e+29,
+            "liveCps": 1.4401123570902726e+29,
+            "buildingCounts": [
+              446,
+              471,
+              391,
+              380,
+              355,
+              339,
+              373,
+              314,
+              281,
+              260,
+              282,
+              284,
+              209,
+              216,
+              189,
+              187,
+              161,
+              132,
+              111,
+              80
+            ],
+            "ownedUpgradeCount": 0,
+            "storeUpgradeCount": 13,
+            "shimmerCount": 0
+          }
+        },
+        "afterRecovery": {
+          "counts": [
+            391,
+            380,
+            355,
+            339,
+            281
+          ]
+        },
+        "verified": true
+      }
+    },
+    "finishedAt": "2026-07-04T04:08:34.427Z",
+    "finalState": {
+      "label": "final",
+      "cookies": 6.466246304361494e+33,
+      "cookiesEarned": 1.266932890741141e+34,
+      "cookiesPs": 1.4401123570902726e+29,
+      "title": "6.466 decillion 块饼干 - Cookie Clicker",
+      "seed": "igjtw",
+      "bakeryName": "虚空",
+      "spellsCastTotal": 20,
+      "magic": 29.63499637165455,
+      "maxMagic": 81,
+      "spellCost": 58,
+      "wizardTowers": 314,
+      "buildings": [
+        446,
+        471,
+        391,
+        380,
+        355,
+        339,
+        373,
+        314,
+        281,
+        260,
+        282,
+        284,
+        209,
+        216,
+        189,
+        187,
+        161,
+        132,
+        111,
+        80
+      ],
+      "storeUpgrades": [
+        {
+          "id": 182,
+          "name": "Festive biscuit",
+          "price": 8.554267401116219e+30,
+          "bought": false
+        },
+        {
+          "id": 183,
+          "name": "Ghostly biscuit",
+          "price": 8.554267401116219e+30,
+          "bought": false
+        },
+        {
+          "id": 184,
+          "name": "Lovesick biscuit",
+          "price": 8.554267401116219e+30,
+          "bought": false
+        },
+        {
+          "id": 185,
+          "name": "Fool's biscuit",
+          "price": 8.554267401116219e+30,
+          "bought": false
+        },
+        {
+          "id": 209,
+          "name": "Bunny biscuit",
+          "price": 8.554267401116219e+30,
+          "bought": false
+        },
+        {
+          "id": 331,
+          "name": "Golden switch [off]",
+          "price": 5.132560440669732e+32,
+          "bought": false
+        },
+        {
+          "id": 333,
+          "name": "Milk selector",
+          "price": 0,
+          "bought": false
+        },
+        {
+          "id": 414,
+          "name": "Background selector",
+          "price": 0,
+          "bought": false
+        },
+        {
+          "id": 69,
+          "name": "One mind",
+          "price": 15840000000000000,
+          "bought": false
+        },
+        {
+          "id": 468,
+          "name": "Butterscotch cookies",
+          "price": 9.9e+33,
+          "bought": false
+        },
+        {
+          "id": 469,
+          "name": "Speculaas",
+          "price": 1.98e+34,
+          "bought": false
+        },
+        {
+          "id": 442,
+          "name": "Kitten assistants to the regional manager",
+          "price": 8.909999999999999e+35,
+          "bought": false
+        },
+        {
+          "id": 462,
+          "name": "Kitten marketeers",
+          "price": 8.91e+38,
+          "bought": false
+        }
+      ],
+      "buffs": [],
+      "shimmers": []
+    },
+    "actionLedger": [
+      {
+        "source": "direct_executor",
+        "action": "sell_buildings_for_godzamok",
+        "candidateId": "canary:godzamok-sell-small",
+        "dryRun": false
+      },
+      {
+        "source": "direct_executor",
+        "action": "combo_recovery",
+        "candidateId": "canary:combo-recovery",
+        "dryRun": false
+      }
+    ],
+    "comboLedger": [
+      {
+        "action": "sell_buildings_for_godzamok"
+      },
+      {
+        "action": "combo_recovery"
+      }
+    ]
+  },
+  "notes": [
+    "The preFixDestructiveSweep records the first full live Canary pass before the two executor fixes; focusedRegression records the rebuilt script after fixes.",
+    "The natural imported save has Godzamok outside the Pantheon slots and zero swaps, so Godzamok coverage verifies guarded sell/recovery/click mechanics rather than a real Godzamok buff trigger.",
+    "One Canary tab stalled at Cookie Clicker Loading during repeated reload; opening a fresh tab with cache cleared recovered immediately. This was treated as a page-load issue, not a userscript failure."
+  ]
+}

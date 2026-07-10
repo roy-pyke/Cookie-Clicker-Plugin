@@ -157,6 +157,13 @@ function buildReserveShortfallFixtureState(overrides = {}) {
   }, overrides));
 }
 
+function buildReserveShortfallNoShimmerFixtureState(overrides = {}) {
+  return buildReserveShortfallFixtureState(mergeDeep({
+    automationState: { autoGoldenCookieEnabled: false },
+    shimmerState: { shimmersOnScreen: [] }
+  }, overrides));
+}
+
 function buildVisibleUpgradeWaitFixtureState() {
   return buildBaseFixtureState({
     economyState: { cookies: 100, bank: 100, baseCps: 1000, liveCps: 1000, rawCps: 1000, cookiesPerClick: 0, effectiveClickCps: 0 },
@@ -170,6 +177,86 @@ function buildVisibleUpgradeWaitFixtureState() {
       affordableStoreUpgrades: [],
       visibleButUnaffordableUpgrades: [{ id: 44, name: "Lucky day", price: 100000, isGoldenCookieUpgrade: true }],
       lockedKnownUpgrades: []
+    }
+  });
+}
+
+function buildLongVisibleUpgradeWaitFixtureState() {
+  return buildBaseFixtureState({
+    economyState: { cookies: 1000, bank: 1000, baseCps: 1000, liveCps: 1000, rawCps: 1000, cookiesPerClick: 0, effectiveClickCps: 0 },
+    bankReserveState: { hardReserve: 0, softReserve: 0, targetCookies: 0 },
+    automationState: {
+      autoGoldenCookieEnabled: false,
+      autoPurchaseEnabled: true,
+      autoSpellEnabled: false,
+      safetyRules: { neverSpendBelowHardReserve: false }
+    },
+    buffState: { buffs: [] },
+    shimmerState: { shimmersOnScreen: [], goldenCookieSystem: { clickedCount: 0, missedCount: 0 } },
+    grimoireState: { unlocked: false, currentMagic: 0, maxMagic: 0, magicRegen: 0, spellCosts: {}, predictedSpellOutcomes: {} },
+    buildingState: {
+      buildingCounts: Array(20).fill(1000),
+      buildingPrices: [100].concat(Array(19).fill(9000000)),
+      buildingBaseCps: [1].concat(Array(19).fill(0)),
+      buildingEffectiveCps: [1].concat(Array(19).fill(0))
+    },
+    upgradeState: {
+      storeUpgrades: [{ id: 462, name: "Kitten marketeers", price: 1e12, type: "kitten", isKittenUpgrade: true }],
+      affordableStoreUpgrades: [],
+      visibleButUnaffordableUpgrades: [{ id: 462, name: "Kitten marketeers", price: 1e12, type: "kitten", isKittenUpgrade: true }],
+      lockedKnownUpgrades: []
+    }
+  });
+}
+
+function buildUnderReservePurchasableFixtureState() {
+  const baseCps = 24e30;
+  const bank = 117e33;
+  return buildBaseFixtureState({
+    economyState: {
+      cookies: bank,
+      bank,
+      baseCps,
+      liveCps: baseCps,
+      rawCps: baseCps,
+      cookiesPerClick: 0,
+      effectiveClickCps: 0,
+      cookiesEarnedThisAscension: 1e40,
+      cookiesBakedThisRun: 1e40,
+      cookiesBakedAllTime: 1e42,
+      highestUnbuffedCpsThisAscension: baseCps
+    },
+    bankReserveState: {
+      targetCookies: baseCps * 6000,
+      hardReserve: baseCps * 6000,
+      softReserve: baseCps * 3000,
+      reason: "lucky_cap"
+    },
+    automationState: {
+      autoPurchaseEnabled: true,
+      autoGoldenCookieEnabled: true,
+      autoSpellEnabled: false,
+      mode: "active",
+      safetyRules: { neverSpendBelowHardReserve: true, doNotSellKeyBuildings: true, doNotCastBadSpells: true }
+    },
+    buffState: { buffs: [] },
+    shimmerState: { shimmersOnScreen: [], goldenCookieSystem: { clickedCount: 100, missedCount: 0, nextSpawnMin: 120, nextSpawnMax: 300 } },
+    grimoireState: { unlocked: false, currentMagic: 0, maxMagic: 0, magicRegen: 0, spellCosts: {}, predictedSpellOutcomes: {} },
+    gardenState: { unlocked: false, isFrozen: true, plants: [], gardenEffects: {} },
+    sugarLumpState: { sugarLumps: 0, timeToRipe: "unknown", timeToMature: "unknown", timeToFall: "unknown", harvestChance: 0 },
+    buildingState: {
+      buildingCounts: [525, 495, 467, 450, 433, 416, 399, 377, 357, 338, 321, 306, 283, 267, 248, 252, 192, 163, 129, 97],
+      buildingPrices: [0.27e30, 0.06e30, 0.03e30, 0.03e30, 0.03e30, 0.03e30, 0.04e30, 0.03e30, 0.03e30, 0.03e30, 0.04e30, 0.06e30, 0.03e30, 0.04e30, 0.03e30, 0.61e30, 0.04e30, 0.1e30, 0.13e30, 0.42e30],
+      buildingLevels: Array(20).fill(0),
+      nextBuildingThresholds: []
+    },
+    upgradeState: {
+      ownedUpgrades: [{ id: 1, name: "Get Lucky", type: "golden" }],
+      storeUpgrades: [],
+      affordableStoreUpgrades: [],
+      visibleButUnaffordableUpgrades: [],
+      lockedKnownUpgrades: [],
+      nextUnlocks: { buildingThresholdUnlocks: [] }
     }
   });
 }
@@ -427,7 +514,14 @@ function testReserveWaitHasRecoveryValue() {
 }
 
 function testReserveConsumingPurchaseBreaksHardReserve() {
-  const result = run(buildReserveShortfallFixtureState({ buildingState: { buildingPrices: Array(20).fill(500) } }));
+  const result = run(buildBaseFixtureState({
+    economyState: { cookies: 1000, bank: 1000, baseCps: 1, liveCps: 1, rawCps: 1 },
+    bankReserveState: { hardReserve: 950, softReserve: 2000, targetCookies: 2000, reason: "manual_override" },
+    buffState: { buffs: [] },
+    buildingState: { buildingPrices: Array(20).fill(500) },
+    upgradeState: { storeUpgrades: [], affordableStoreUpgrades: [], visibleButUnaffordableUpgrades: [], lockedKnownUpgrades: [], nextUnlocks: { buildingThresholdUnlocks: [] } },
+    automationState: { safetyRules: { neverSpendBelowHardReserve: true } }
+  }), { standardLuckyReserveSeconds: 0, frenzyLuckyReserveSeconds: 0 });
   const building = result.candidateState.buildingCandidates.find((candidate) => candidate.cost > 0);
   assert.ok(building.isReserveConsuming);
   assert.ok(building.breaksHardReserve);
@@ -997,7 +1091,9 @@ function sumForTest(values) {
 }
 
 function testNoExecutableFallsBackToReserveOrWait() {
-  const result = run(buildReserveShortfallFixtureState({ automationState: { autoPurchaseEnabled: false } }));
+  const result = run(buildReserveShortfallNoShimmerFixtureState({
+    automationState: { autoPurchaseEnabled: false }
+  }));
   assert.ok(["wait", "reserve", "observe"].some((word) => result.bestCandidate.action.includes(word) || result.bestCandidate.type === word));
 }
 
@@ -1096,7 +1192,7 @@ function testWhyNotBuyNowExplainsSkippedProduction() {
 }
 
 function testWhyWaitExplainsReserveRecovery() {
-  const text = run(buildReserveShortfallFixtureState()).diagnostics.whyWait;
+  const text = run(buildReserveShortfallNoShimmerFixtureState()).diagnostics.whyWait;
   assert.ok(/reserveRecoveryValue=/.test(text));
   assert.ok(/waitOpportunityCost=/.test(text));
   assert.ok(/expectedLuckyRecovery=/.test(text));
@@ -1166,10 +1262,30 @@ function testStrategyVisibleUnaffordableUpgradeCreatesWait() {
   assert.ok(wait.timeToComplete >= 100 - 1e-9 && wait.timeToComplete <= 120 + 1e-9);
   assert.ok(wait.strategicValue > 0 || (wait.scoreBreakdown.positive && wait.scoreBreakdown.positive.targetValue > 0));
   assert.ok(/visible unaffordable|upgrade/i.test(wait.reason));
-  const executableProduction = result.candidateState.buildingCandidates.filter((candidate) => candidate.executable !== false);
-  if (executableProduction.every((candidate) => wait.normalizedScore > candidate.normalizedScore)) {
-    assert.strictEqual(result.bestCandidate.id, wait.id);
-  }
+}
+
+function testStrategyLongVisibleUpgradeWaitDoesNotBlockAffordableBuilding() {
+  const result = run(buildLongVisibleUpgradeWaitFixtureState(), {
+    standardLuckyReserveSeconds: 0,
+    frenzyLuckyReserveSeconds: 0,
+    maxStrategicWaitSeconds: 300
+  });
+  const cursor = result.candidateState.buildingCandidates.find((candidate) => candidate.buildingId === 0 && candidate.candidateKind === "buy1");
+  assert.ok(cursor);
+  assert.notStrictEqual(cursor.executable, false);
+  assert.ok(!result.candidateState.waitCandidates.some((candidate) => candidate.id.includes("upgrade:462")));
+  assert.strictEqual(result.bestCandidate.action, "buy_building");
+  assert.strictEqual(result.bestCandidate.buildingId, 0);
+}
+
+function testStrategyLongReserveWaitDoesNotBlockAffordableBuilding() {
+  const result = run(buildUnderReservePurchasableFixtureState(), { maxStrategicWaitSeconds: 300 });
+  const buy1 = result.candidateState.buildingCandidates.find((candidate) => candidate.action === "buy_building" && candidate.buyAmount === 1 && candidate.cost <= result.economyModel.bank);
+  assert.ok(buy1);
+  assert.notStrictEqual(buy1.executable, false);
+  assert.strictEqual(buy1.breaksHardReserve, false);
+  assert.ok(!result.candidateState.waitCandidates.some((candidate) => ["wait:lucky-reserve", "wait:frenzy-lucky-reserve"].includes(candidate.id)));
+  assert.strictEqual(result.bestCandidate.action, "buy_building");
 }
 
 function testStrategyUnknownUpgradeBlocked() {
@@ -1177,7 +1293,7 @@ function testStrategyUnknownUpgradeBlocked() {
 }
 
 function testStrategyReserveShortfallWaits() {
-  const result = run(buildReserveShortfallFixtureState());
+  const result = run(buildReserveShortfallNoShimmerFixtureState());
   const wait = byId(result.candidateState.waitCandidates, "wait:lucky-reserve");
   assert.strictEqual(wait.executable, true);
   assert.strictEqual(wait.reservePenalty, 0);
@@ -1327,6 +1443,8 @@ function testStrategyAscensionPressureCompressesLongPayback() {
   testStrategyBuyToThresholdAt49,
   testStrategyBuyToThresholdBeatsBuy10OnEfficiency,
   testStrategyVisibleUnaffordableUpgradeCreatesWait,
+  testStrategyLongVisibleUpgradeWaitDoesNotBlockAffordableBuilding,
+  testStrategyLongReserveWaitDoesNotBlockAffordableBuilding,
   testStrategyUnknownUpgradeBlocked,
   testStrategyReserveShortfallWaits,
   testStrategyComboGodzamokBlockedBySafety,

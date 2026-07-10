@@ -160,6 +160,28 @@ function createStorage(initial = {}) {
   };
 }
 
+function createTimers() {
+  let nextId = 1;
+  const handlers = new Map();
+  return {
+    setInterval(handler) {
+      const id = nextId;
+      nextId += 1;
+      handlers.set(id, handler);
+      return id;
+    },
+    clearInterval(id) {
+      handlers.delete(id);
+    },
+    runAll() {
+      Array.from(handlers.values()).forEach((handler) => handler());
+    },
+    activeCount() {
+      return handlers.size;
+    }
+  };
+}
+
 function createBuilding(id, name, game) {
   return {
     id,
@@ -207,10 +229,15 @@ function createGame() {
     buyMode: 1,
     mods: {},
     BuildingsOwned: 50,
+    cookieClicks: 0,
     Has() { return false; },
     hasBuff(name) { return Boolean(this.buffs[name]); },
     auraMult() { return 0; },
-    getWrinklersMax() { return 10; }
+    getWrinklersMax() { return 10; },
+    ClickCookie() {
+      this.cookieClicks += 1;
+      this.cookies += this.computedMouseCps || 1;
+    }
   };
   const names = [
     "Cursor",
@@ -312,7 +339,31 @@ function candidateMathModel(candidate) {
   };
 }
 
-function loadRuntime({ game = createGame(), storage = createStorage(), document = new FakeDocument() } = {}) {
+function candidateListMathModel(bestCandidate, candidates) {
+  const allCandidates = candidates.slice();
+  return {
+    buildMathModel() {
+      return {
+        bestCandidate,
+        candidateState: {
+          allCandidates,
+          buildingCandidates: allCandidates.filter((candidate) => candidate.action === "buy_building"),
+          upgradeCandidates: allCandidates.filter((candidate) => candidate.action === "buy_upgrade"),
+          chainCandidates: [],
+          comboCandidates: [],
+          waitCandidates: []
+        },
+        diagnostics: { modelWarnings: [], whyThisCandidate: "test candidate list" }
+      };
+    },
+    predictForceTheHandOfFate(input) {
+      return fthofMathModel().predictForceTheHandOfFate(input);
+    }
+  };
+}
+
+function loadRuntime({ game = createGame(), storage = createStorage(), document = new FakeDocument(), timers = null } = {}) {
+  const activeTimers = timers || createTimers();
   const source = fs.readFileSync(path.join(__dirname, "cookie-clicker-v2.user.js"), "utf8");
   const context = {
     console,
@@ -326,8 +377,8 @@ function loadRuntime({ game = createGame(), storage = createStorage(), document 
     innerWidth: 1280,
     innerHeight: 800,
     __COOKIE_CLICKER_V2_TEST__: true,
-    setInterval() { return 1; },
-    clearInterval() {},
+    setInterval(handler) { return activeTimers.setInterval(handler); },
+    clearInterval(id) { return activeTimers.clearInterval(id); },
     addEventListener() {},
     removeEventListener() {}
   };
@@ -379,14 +430,15 @@ function castStep() {
   };
 }
 
-async function runAutoPurchaseSkipCase(action) {
+async function runAutoPurchaseSkipCase(action, overrides = {}) {
   const { runtime, game } = loadRuntime();
   let executeCount = 0;
   runtime.__testOnly.setMathModel(candidateMathModel({
     id: `${action}:test`,
     action,
     target: action === "buy_building" ? { buildingId: 0, buyAmount: 1 } : action === "buy_upgrade" ? { id: 0, name: "Upgrade" } : {},
-    candidateKind: action
+    candidateKind: action,
+    ...overrides
   }));
   runtime.ActionExecutor.execute = async () => {
     executeCount += 1;
@@ -406,6 +458,151 @@ async function runAutoPurchaseSkipCase(action) {
   assert.strictEqual(game.ObjectsById[0].amount, 0);
   assert(runtime.logs.some((entry) => entry.phase === "auto" && entry.blockedReason === "bulk_buy_disabled" && entry.action === action));
   return result;
+}
+
+async function runAutoPurchaseExecutesCase(action) {
+  const { runtime } = loadRuntime();
+  let executeCount = 0;
+  runtime.__testOnly.setMathModel(candidateMathModel({
+    id: `${action}:test`,
+    action,
+    target: action === "buy_building" ? { buildingId: 0, buyAmount: 1 } : { id: 0, name: "Upgrade" },
+    candidateKind: action,
+    confidence: "high"
+  }));
+  runtime.ActionExecutor.execute = async (candidate) => {
+    executeCount += 1;
+    return { ok: true, action: candidate.action, blockedReason: null };
+  };
+  runtime.config.autoEnabled = true;
+  runtime.config.dryRun = false;
+  runtime.config.allowBulkBuildingBuyExecution = false;
+  runtime.config.conservativeAutoEnabled = false;
+  await runtime.__testOnly.autoTick();
+  assert.strictEqual(executeCount, 1, `${action} should reach executor when BulkBuy is off`);
+  assert.strictEqual(runtime.getLastExecutionResult().skipped, undefined);
+  assert.strictEqual(runtime.getLastExecutionResult().blockedReason, null);
+}
+
+async function runBulkDisabledFallbackCase() {
+  const { runtime } = loadRuntime();
+  let executedCandidate = null;
+  const thresholdCandidate = {
+    id: "building:0:threshold:300",
+    action: "buy_to_threshold",
+    target: { buildingId: 0, buyAmount: 30 },
+    candidateKind: "buy_to_threshold",
+    confidence: "high",
+    executable: true,
+    riskFlags: [],
+    score: 100
+  };
+  const singleCandidate = {
+    id: "building:0:buy1",
+    action: "buy_building",
+    target: { buildingId: 0, buyAmount: 1 },
+    candidateKind: "buy1",
+    confidence: "high",
+    executable: true,
+    riskFlags: [],
+    score: 90
+  };
+  runtime.__testOnly.setMathModel(candidateListMathModel(thresholdCandidate, [thresholdCandidate, singleCandidate]));
+  runtime.ActionExecutor.execute = async (candidate) => {
+    executedCandidate = candidate;
+    return { ok: true, action: candidate.action, candidateId: candidate.id, blockedReason: null };
+  };
+  runtime.config.autoEnabled = true;
+  runtime.config.dryRun = false;
+  runtime.config.allowBulkBuildingBuyExecution = false;
+  runtime.config.conservativeAutoEnabled = false;
+  await runtime.__testOnly.autoTick();
+  assert(executedCandidate, "fallback candidate should be executed");
+  assert.strictEqual(executedCandidate.id, "building:0:buy1");
+  assert(runtime.logs.some((entry) => entry.phase === "auto" && entry.message === "BulkBuy is off; using best single-purchase fallback"));
+}
+
+async function runBulkDisabledFallbackToSingleThresholdCase() {
+  const { runtime } = loadRuntime();
+  let executedCandidate = null;
+  const chainCandidate = {
+    id: "chain:building-threshold:6:400",
+    action: "buy_to_threshold",
+    target: { buildingId: 6, currentCount: 399, targetCount: 400, missingCount: 1 },
+    confidence: "high",
+    executable: true,
+    riskFlags: [],
+    score: 100
+  };
+  const singleThresholdCandidate = {
+    id: "building:6:buy_to_threshold:x1",
+    action: "buy_building",
+    target: { buildingId: 6, buyAmount: 1, targetCount: 400 },
+    candidateKind: "buy_to_threshold",
+    cost: 100,
+    confidence: "high",
+    executable: true,
+    riskFlags: [],
+    score: 95,
+    timeToAfford: 0
+  };
+  runtime.__testOnly.setMathModel(candidateListMathModel(chainCandidate, [chainCandidate, singleThresholdCandidate]));
+  runtime.ActionExecutor.execute = async (candidate) => {
+    executedCandidate = candidate;
+    return { ok: true, action: candidate.action, candidateId: candidate.id, blockedReason: null };
+  };
+  runtime.config.autoEnabled = true;
+  runtime.config.dryRun = false;
+  runtime.config.allowBulkBuildingBuyExecution = false;
+  runtime.config.conservativeAutoEnabled = false;
+  await runtime.__testOnly.autoTick();
+  assert(executedCandidate, "single threshold fallback candidate should be executed");
+  assert.strictEqual(executedCandidate.id, "building:6:buy_to_threshold:x1");
+  assert.strictEqual(executedCandidate.action, "buy_building");
+  assert(runtime.logs.some((entry) => entry.phase === "auto" && entry.message === "BulkBuy is off; using best single-purchase fallback"));
+}
+
+async function runPlanningWaitFallbackCase() {
+  const { runtime } = loadRuntime();
+  let executedCandidate = null;
+  const waitCandidate = {
+    id: "wait:next-chain-upgrade:chain:building-threshold:1:600",
+    action: "wait_for_next_chain_upgrade",
+    type: "wait",
+    target: { shortfall: 1e30 },
+    confidence: "high",
+    executable: true,
+    riskFlags: [],
+    score: 100,
+    timeToAfford: 1e9,
+    timeToComplete: 1e9,
+    reason: "wait for distant threshold"
+  };
+  const singleCandidate = {
+    id: "building:0:buy1",
+    action: "buy_building",
+    target: { buildingId: 0, buyAmount: 1 },
+    candidateKind: "buy1",
+    cost: 15,
+    confidence: "high",
+    executable: true,
+    riskFlags: [],
+    score: 90,
+    timeToAfford: 0
+  };
+  runtime.__testOnly.setMathModel(candidateListMathModel(waitCandidate, [waitCandidate, singleCandidate]));
+  runtime.ActionExecutor.execute = async (candidate) => {
+    executedCandidate = candidate;
+    return { ok: true, action: candidate.action, candidateId: candidate.id, blockedReason: null };
+  };
+  runtime.config.autoEnabled = true;
+  runtime.config.dryRun = false;
+  runtime.config.allowBulkBuildingBuyExecution = false;
+  runtime.config.conservativeAutoEnabled = false;
+  await runtime.__testOnly.autoTick();
+  assert(executedCandidate, "planning wait fallback candidate should be executed");
+  assert.strictEqual(executedCandidate.id, "building:0:buy1");
+  assert(runtime.logs.some((entry) => entry.phase === "auto" && entry.message === "Planning wait is active; using best immediate purchase fallback"));
 }
 
 async function run() {
@@ -484,15 +681,72 @@ async function run() {
   }
 
   {
+    const timers = createTimers();
+    const { runtime, document, game } = loadRuntime({ timers });
+    runtime.config.dryRun = false;
+    runtime.__testOnly.updatePanelUiState({ selectedTab: "Actions" });
+    runtime.__testOnly.renderPanel();
+    assert(document.querySelector('[data-action="toggleClicker"]'));
+    clickAction(document, "toggleClicker");
+    assert.strictEqual(runtime.getClickerStatus().enabled, true);
+    assert.strictEqual(runtime.getClickerStatus().clicksPerSecond, 20);
+    assert.strictEqual(game.cookieClicks, 1);
+    timers.runAll();
+    assert(game.cookieClicks >= 2);
+    assert.strictEqual(runtime.captureGameStateV2().automationState.clickerEnabled, true);
+    clickAction(document, "toggleClicker");
+    assert.strictEqual(runtime.getClickerStatus().enabled, false);
+    assert.strictEqual(runtime.captureGameStateV2().automationState.clickerEnabled, false);
+  }
+
+  {
     await runAutoPurchaseSkipCase("buy_to_threshold");
-    for (const action of ["buy_building", "buy_upgrade", "bulk_buy", "buy_best", "purchase"]) {
+    await runAutoPurchaseSkipCase("buy_building", {
+      id: "building:0:buy10",
+      target: { buildingId: 0, buyAmount: 10 },
+      candidateKind: "buy10"
+    });
+    for (const action of ["bulk_buy", "buy_best", "purchase"]) {
       await runAutoPurchaseSkipCase(action);
+    }
+    for (const action of ["buy_building", "buy_upgrade"]) {
+      await runAutoPurchaseExecutesCase(action);
+    }
+    await runBulkDisabledFallbackCase();
+    await runBulkDisabledFallbackToSingleThresholdCase();
+    await runPlanningWaitFallbackCase();
+  }
+
+  {
+    for (const action of ["wait_for_visible_or_locked_upgrade", "wait_for_locked_chain_target"]) {
+      const { runtime } = loadRuntime();
+      runtime.__testOnly.setMathModel(candidateMathModel({
+        id: `${action}:test`,
+        action,
+        target: { id: "upgrade-test", name: "Upgrade test", kind: "upgrade" },
+        reason: "wait for test target"
+      }));
+      runtime.config.autoEnabled = true;
+      runtime.config.dryRun = false;
+      runtime.config.maxActionsPerMinute = 2;
+      await runtime.__testOnly.autoTick();
+      await runtime.__testOnly.autoTick();
+      await runtime.__testOnly.autoTick();
+      assert.strictEqual(runtime.config.autoEnabled, true, `${action} should not stop auto`);
+      assert.strictEqual(runtime.__testOnly.getConsecutiveExecutorErrors(), 0, `${action} should not count as executor failure`);
+      assert.strictEqual(runtime.getLastExecutionResult().ok, true);
+      assert.strictEqual(runtime.getLastExecutionResult().action, action);
+      assert.strictEqual(runtime.getLastExecutionResult().blockedReason, null);
     }
   }
 
   {
-    const { runtime } = loadRuntime();
+    const timers = createTimers();
+    const { runtime } = loadRuntime({ timers });
     let executeCount = 0;
+    runtime.config.dryRun = false;
+    runtime.startClicker(20);
+    assert.strictEqual(runtime.getClickerStatus().enabled, true);
     runtime.__testOnly.setMathModel(candidateMathModel({ id: "unsupported:test", action: "unsupported_ritual", target: {} }));
     runtime.ActionExecutor.execute = async (candidate) => {
       executeCount += 1;
@@ -518,6 +772,174 @@ async function run() {
     await runtime.__testOnly.autoTick();
     assert.strictEqual(executeCount, 3);
     assert.strictEqual(runtime.config.autoEnabled, false);
+    assert.strictEqual(runtime.getClickerStatus().enabled, true);
+  }
+
+  {
+    const { runtime } = loadRuntime();
+    let modelCalls = 0;
+    let executeCount = 0;
+    const prismCandidate = {
+      id: "building:13:buy1:x1",
+      action: "buy_building",
+      target: { buildingId: 13, buyAmount: 1 },
+      candidateKind: "buy1",
+      cost: 100,
+      confidence: "high",
+      executable: true,
+      riskFlags: [],
+      score: 100
+    };
+    const portalCandidate = Object.assign({}, prismCandidate, {
+      id: "building:11:buy1:x1",
+      target: { buildingId: 11, buyAmount: 1 },
+      score: 95
+    });
+    runtime.__testOnly.setMathModel({
+      buildMathModel() {
+        modelCalls += 1;
+        const bestCandidate = modelCalls === 1 ? prismCandidate : portalCandidate;
+        return {
+          bestCandidate,
+          candidateState: {
+            allCandidates: [bestCandidate],
+            buildingCandidates: [bestCandidate],
+            upgradeCandidates: [],
+            chainCandidates: [],
+            comboCandidates: [],
+            waitCandidates: []
+          },
+          diagnostics: { modelWarnings: [], whyThisCandidate: "changing test candidate" }
+        };
+      },
+      predictForceTheHandOfFate(input) {
+        return fthofMathModel().predictForceTheHandOfFate(input);
+      }
+    });
+    runtime.ActionExecutor.execute = async () => {
+      executeCount += 1;
+      return { ok: false, action: "buy_building", blockedReason: "should_not_execute" };
+    };
+    runtime.config.autoEnabled = true;
+    runtime.config.dryRun = false;
+    runtime.config.conservativeAutoEnabled = true;
+    runtime.config.requireStableCandidateCaptures = false;
+    runtime.config.maxConsecutiveActionFailures = 3;
+    await runtime.__testOnly.autoTick();
+    assert.strictEqual(modelCalls, 2);
+    assert.strictEqual(executeCount, 0);
+    assert.strictEqual(runtime.getLastExecutionResult().blockedReason, "preflight_candidate_changed");
+    assert.strictEqual(runtime.__testOnly.getConsecutiveExecutorErrors(), 0);
+    assert.strictEqual(runtime.config.autoEnabled, true);
+  }
+
+  {
+    const { runtime } = loadRuntime();
+    const executed = [];
+    const chainCandidate = {
+      id: "chain:building-threshold:6:400",
+      action: "buy_to_threshold",
+      target: { buildingId: 6, currentCount: 399, targetCount: 400, missingCount: 1 },
+      confidence: "high",
+      executable: true,
+      riskFlags: [],
+      score: 100
+    };
+    const firstSingle = {
+      id: "building:6:buy_to_threshold:x1",
+      action: "buy_building",
+      target: { buildingId: 6, buyAmount: 1, targetCount: 400 },
+      candidateKind: "buy_to_threshold",
+      cost: 100,
+      confidence: "high",
+      executable: true,
+      riskFlags: [],
+      score: 95,
+      timeToAfford: 0
+    };
+    const secondSingle = Object.assign({}, firstSingle, {
+      id: "building:2:buy1:x1",
+      target: { buildingId: 2, buyAmount: 1 },
+      candidateKind: "buy1",
+      score: 90
+    });
+    runtime.__testOnly.setMathModel(candidateListMathModel(chainCandidate, [chainCandidate, firstSingle, secondSingle]));
+    runtime.ActionExecutor.execute = async (candidate) => {
+      executed.push(candidate);
+      return { ok: true, action: candidate.action, candidateId: candidate.id, blockedReason: null };
+    };
+    runtime.config.autoEnabled = true;
+    runtime.config.dryRun = false;
+    runtime.config.allowBulkBuildingBuyExecution = false;
+    runtime.config.conservativeAutoEnabled = false;
+    runtime.config.decisionIntervalMs = 15000;
+    runtime.config.actionCooldownMs = 300;
+    await runtime.__testOnly.autoLoopTick();
+    await runtime.__testOnly.autoLoopTick();
+    assert.strictEqual(executed.length, 2);
+    assert.strictEqual(executed[0].id, "building:6:buy_to_threshold:x1");
+    assert.strictEqual(executed[1].id, "building:2:buy1:x1");
+  }
+
+  {
+    const game = createGame();
+    game.cookies = 150;
+    game.ObjectsById[6].price = 100;
+    game.ObjectsById[2].price = 100;
+    const { runtime } = loadRuntime({ game });
+    const chainCandidate = {
+      id: "chain:building-threshold:6:400",
+      action: "buy_to_threshold",
+      target: { buildingId: 6, currentCount: 399, targetCount: 400, missingCount: 1 },
+      confidence: "high",
+      executable: true,
+      riskFlags: [],
+      score: 100
+    };
+    const firstSingle = {
+      id: "building:6:buy_to_threshold:x1",
+      action: "buy_building",
+      target: { buildingId: 6, buyAmount: 1, targetCount: 400 },
+      candidateKind: "buy_to_threshold",
+      cost: 100,
+      confidence: "high",
+      executable: true,
+      riskFlags: [],
+      score: 95,
+      timeToAfford: 0
+    };
+    const secondSingle = Object.assign({}, firstSingle, {
+      id: "building:2:buy1:x1",
+      target: { buildingId: 2, buyAmount: 1 },
+      candidateKind: "buy1",
+      score: 90
+    });
+    runtime.__testOnly.setMathModel(candidateListMathModel(chainCandidate, [chainCandidate, firstSingle, secondSingle]));
+    runtime.config.autoEnabled = true;
+    runtime.config.dryRun = false;
+    runtime.config.allowBulkBuildingBuyExecution = false;
+    runtime.config.conservativeAutoEnabled = false;
+    runtime.config.decisionIntervalMs = 15000;
+    runtime.config.actionCooldownMs = 300;
+    await runtime.__testOnly.autoLoopTick();
+    await runtime.__testOnly.autoLoopTick();
+    assert.strictEqual(game.ObjectsById[6].amount, 1);
+    assert.strictEqual(game.ObjectsById[2].amount, 0);
+    assert.strictEqual(runtime.config.autoEnabled, true);
+    assert.strictEqual(runtime.__testOnly.getConsecutiveExecutorErrors(), 0);
+  }
+
+  {
+    const timers = createTimers();
+    const { runtime, document } = loadRuntime({ timers });
+    runtime.config.dryRun = false;
+    runtime.startClicker(20);
+    runtime.config.autoEnabled = true;
+    runtime.__testOnly.updatePanelUiState({ selectedTab: "Actions" });
+    runtime.__testOnly.renderPanel();
+    clickAction(document, "toggleAuto");
+    assert.strictEqual(runtime.config.autoEnabled, false);
+    assert.strictEqual(runtime.getClickerStatus().enabled, true);
   }
 
   {

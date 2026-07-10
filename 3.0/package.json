@@ -1,0 +1,9 @@
+{
+  "name": "cookie-clicker-cps-optimizer-3",
+  "private": true,
+  "version": "3.0.0",
+  "scripts": {
+    "build": "node build-userscript.js",
+    "test": "node core.test.js && node runtime.test.js && node build-userscript.js && node --check cookie-clicker-optimizer-3.0.user.js"
+  }
+}

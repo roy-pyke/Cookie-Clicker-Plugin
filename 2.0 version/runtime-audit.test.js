@@ -216,17 +216,18 @@ async function executeSingleFtHoFStep({ spellCount, expectedSpellCount, expected
   return { game, runtime, minigame, plan, result };
 }
 
-function fakeModel(candidate) {
+function fakeModel(candidate, options = {}) {
   return {
     buildMathModel() {
       const chosen = candidate || bestCandidate();
+      const allCandidates = [chosen];
+      if (options.includeUpgradeFallback !== false) {
+        allCandidates.push({ id: "upgrade:1", action: "buy_upgrade", score: 90, target: { id: 1, name: "Upgrade A" }, cost: 100, confidence: "parsed", riskFlags: [], reason: "test upgrade" });
+      }
       return {
         bestCandidate: chosen,
         candidateState: {
-          allCandidates: [
-            chosen,
-            { id: "upgrade:1", action: "buy_upgrade", score: 90, target: { id: 1, name: "Upgrade A" }, cost: 100, confidence: "parsed", riskFlags: [], reason: "test upgrade" }
-          ],
+          allCandidates,
           buildingCandidates: chosen.action === "buy_building" ? [chosen] : [],
           upgradeCandidates: [],
           chainCandidates: [],
@@ -493,7 +494,7 @@ async function run() {
       candidateKind: "buy10",
       cost: 1000,
       confidence: "high"
-    })));
+    }), { includeUpgradeFallback: false }));
     runtime.config.dryRun = false;
     runtime.config.conservativeAutoEnabled = true;
     runtime.config.requireStableCandidateCaptures = true;

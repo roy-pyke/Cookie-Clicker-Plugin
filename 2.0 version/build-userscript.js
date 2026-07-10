@@ -8,7 +8,7 @@ const root = __dirname;
 const metadata = `// ==UserScript==
 // @name         Cookie Clicker V2 Optimizer
 // @namespace    cookie-clicker-v2
-// @version      0.1.0
+// @version      0.1.1
 // @description  Capture Cookie Clicker state, run math model, and execute safe actions.
 // @match        https://orteil.dashnet.org/cookieclicker/*
 // @match        https://orteil.dashnet.org/experiments/cookie/*
