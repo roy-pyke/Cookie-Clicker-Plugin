@@ -31,7 +31,7 @@ function transformBase(source) {
     'userscript namespace');
   output = replaceExactly(output,
     '// @version      1.6.1',
-    '// @version      3.0.0',
+    '// @version      3.1.0',
     'userscript version');
   output = replaceExactly(output,
     '// @description  Long-term CPS purchase optimizer for Cookie Clicker-style browser games.',
@@ -39,7 +39,7 @@ function transformBase(source) {
     'userscript description');
   output = replaceExactly(output,
     'const VERSION = "1.6.1";',
-    'const VERSION = "3.0.0";',
+    'const VERSION = "3.1.0";',
     'runtime version');
 
   // A distinct global and panel id let 1.6.1 remain installed without being
@@ -99,7 +99,7 @@ if (!output.includes('window.CPSOptimizer3 = api;')) {
 if (output.includes('window.CPSOptimizer = api;')) {
   throw new Error('3.0 output would overwrite the 1.6.1 global.');
 }
-if (!output.includes("var CORE_VERSION = '3.0.0'")) {
+if (!output.includes("var CORE_VERSION = '3.1.0'")) {
   throw new Error('Core module was not appended.');
 }
 if (!output.includes('Base.__runtime3')) {

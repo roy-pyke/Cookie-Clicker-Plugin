@@ -37,6 +37,8 @@ function createHarness(options = {}) {
   let timerId = 0;
   const scheduled = new Map();
   const storage = new Map(Object.entries(options.storage || {}));
+  const trace = [];
+  const popSnapshots = [];
   const calls = {
     baseStart: 0,
     baseStop: 0,
@@ -61,7 +63,7 @@ function createHarness(options = {}) {
     goldenCookieClicker: {}
   };
   const base = {
-    version: '3.0.0',
+    version: '3.1.0',
     start() { calls.baseStart += 1; this.running = true; return 'base-start'; },
     stop() {
       calls.baseStop += 1;
@@ -163,6 +165,7 @@ function createHarness(options = {}) {
       storedTotalCps: spec.storedTotalCps == null
         ? (spec.amount == null ? 100 : spec.amount) * (spec.storedCps == null ? 1 : spec.storedCps)
         : spec.storedTotalCps,
+      level: spec.level == null ? 1 : spec.level,
       getSumPrice(quantity) {
         if (typeof spec.getSumPrice === 'function') return spec.getSumPrice(quantity);
         return quantity * (spec.unitPrice == null ? Infinity : spec.unitPrice);
@@ -173,6 +176,7 @@ function createHarness(options = {}) {
       },
       getSellMultiplier() { return spec.sellMultiplier == null ? 0.25 : spec.sellMultiplier; },
       buy(quantity) {
+        trace.push(`buy:${this.name}:${quantity}`);
         calls.buy += 1;
         calls.buysByName[this.name] = (calls.buysByName[this.name] || 0) + quantity;
         if (spec.buySucceeds === false) return;
@@ -186,11 +190,25 @@ function createHarness(options = {}) {
       sell(quantity) {
         calls.sell += 1;
         const sold = Math.min(this.amount, Math.max(0, Math.floor(quantity)));
+        trace.push(`sell:${this.name}:${sold}`);
         calls.sellsByName[this.name] = (calls.sellsByName[this.name] || 0) + sold;
         if (spec.sellSucceeds === false) return;
         this.amount -= sold;
         game.BuildingsOwned -= sold;
+        game.cookies += this.getReverseSumPrice(sold);
         if (typeof spec.onSell === 'function') spec.onSell({ game, building: this, quantity: sold, calls });
+        if (options.simulateGodzamokOnSale && sold > 0 && game.hasGod('ruin') > 0) {
+          const level = game.hasGod('ruin');
+          const rate = level === 1 ? 0.01 : (level === 2 ? 0.005 : 0.0025);
+          let devastation = game.hasBuff('Devastation');
+          if (!devastation) {
+            devastation = game.buffs.Devastation = {
+              name: 'Devastation', type: { name: 'devastation' },
+              time: 300, maxTime: 300, multCpS: 1, multClick: 1
+            };
+          }
+          devastation.multClick += sold * rate;
+        }
       },
       switchMinigame() {}
     };
@@ -284,6 +302,7 @@ function createHarness(options = {}) {
     fail() { return true; }
   };
 
+  let wizard;
   const grimoire = {
     magic: options.magic == null ? 108 : options.magic,
     magicM: options.magicM == null ? 108 : options.magicM,
@@ -293,6 +312,10 @@ function createHarness(options = {}) {
       : { 'hand of fate': spell },
     getSpellCost(requestedSpell) {
       if (requestedSpell === haggler) return options.advanceSpellCost == null ? 20 : options.advanceSpellCost;
+      if (options.dynamicMagicCosts) {
+        return Math.floor((10 + grimoire.magicM * 0.6) *
+          (1 - 0.1 * game.auraMult('Supreme Intellect')));
+      }
       return options.spellCost == null ? 74 : options.spellCost;
     },
     getFailChance() {
@@ -317,8 +340,13 @@ function createHarness(options = {}) {
         return true;
       }
       calls.fthofCast += 1;
-      if (options.castThrows) throw new Error('simulated castSpell execution failure');
-      const effect = options.castEffect || 'click frenzy';
+      trace.push(`cast:${calls.fthofCast}`);
+      if (options.castThrows || options.castThrowsAt === calls.fthofCast) {
+        throw new Error('simulated castSpell execution failure');
+      }
+      const effect = Array.isArray(options.castEffects)
+        ? options.castEffects[calls.fthofCast - 1]
+        : (options.castEffect || 'click frenzy');
       const shimmer = {
         id: `spell-${calls.cast}`,
         type: 'golden',
@@ -326,6 +354,15 @@ function createHarness(options = {}) {
         wrath: false,
         force: effect,
         pop() {
+          if (this.life <= 0) return;
+          this.life = 0;
+          trace.push(`pop:${effect}`);
+          popSnapshots.push({
+            effect,
+            wizardAmount: wizard && wizard.amount,
+            recoveryPhase: base.__runtime3 && base.__runtime3.state.recovery &&
+              base.__runtime3.state.recovery.phase
+          });
           if (effect === 'click frenzy') {
             game.buffs['Click frenzy'] = {
               name: 'Click frenzy', type: { name: 'click frenzy' },
@@ -336,21 +373,49 @@ function createHarness(options = {}) {
               name: 'Frenzy', type: { name: 'frenzy' },
               time: 900, maxTime: 900, multCpS: 7, multClick: 1
             };
+          } else if (effect === 'building special') {
+            game.buffs['Building special'] = {
+              name: 'Building special', type: { name: 'building buff' },
+              time: 900, maxTime: 900, multCpS: 10, multClick: 1
+            };
           }
         }
       };
       grimoire.spellsCastTotal += 1;
+      grimoire.magic -= grimoire.getSpellCost(spell);
       game.shimmers.push(shimmer);
+      if (options.castThrowsAfterSpawnAt === calls.fthofCast) {
+        throw new Error('simulated post-spawn cast failure');
+      }
       return options.castReturn === undefined ? true : options.castReturn;
+    },
+    computeMagicM() {
+      const amount = Math.max(1, wizard.amount);
+      const level = Math.max(1, wizard.level || 1);
+      grimoire.magicM = Math.floor(4 + amount ** 0.6 +
+        Math.log((amount + (level - 1) * 10) / 15 + 1) * 15);
+      grimoire.magic = Math.min(grimoire.magic, grimoire.magicM);
+      trace.push('computeMagicM');
+      return grimoire.magicM;
     }
   };
 
-  const wizard = makeBuilding({
+  wizard = makeBuilding({
     name: 'Wizard tower',
-    amount: 635,
+    amount: options.wizardAmount == null ? 635 : options.wizardAmount,
     locked: true,
     storedCps: 1,
-    storedTotalCps: 635
+    storedTotalCps: options.wizardStoredTotalCps == null
+      ? (options.wizardAmount == null ? 635 : options.wizardAmount)
+      : options.wizardStoredTotalCps,
+    level: options.wizardLevel == null ? 1 : options.wizardLevel,
+    unitPrice: options.wizardUnitPrice,
+    reverseUnitPrice: options.wizardReverseUnitPrice,
+    sellMultiplier: options.wizardSellMultiplier,
+    buySucceeds: options.wizardBuySucceeds,
+    sellSucceeds: options.wizardSellSucceeds,
+    onSell: options.onWizardSell,
+    onBuy: options.onWizardBuy
   }, objectsById.length);
   wizard.minigame = grimoire;
   objectsById.push(wizard);
@@ -394,7 +459,7 @@ function createHarness(options = {}) {
     },
     hasAura() { return false; },
     ClickCookie() { this.cookieClicks += 1; this.handmadeCookies += this.computedMouseCps; },
-    CalculateGains() { calls.calculateGains += 1; },
+    CalculateGains() { calls.calculateGains += 1; trace.push('CalculateGains'); },
     buyMode: 1,
     lastClick: 0,
     cookieClicks: 0,
@@ -433,6 +498,13 @@ function createHarness(options = {}) {
             options.storageSetFailure({ key, value, call: calls.storageSet, storage }));
         if (shouldFail) throw new Error('setItem failed');
         storage.set(key, value);
+        try {
+          const journal = JSON.parse(value);
+          if (journal && journal.phase) {
+            const sold = (journal.buildings || []).reduce((sum, item) => sum + (item.sold || 0), 0);
+            trace.push(`journal:${journal.phase}:${sold}`);
+          }
+        } catch (_error) {}
       },
       removeItem(key) {
         calls.storageRemove += 1;
@@ -461,6 +533,8 @@ function createHarness(options = {}) {
     baseConfig,
     originalApi,
     calls,
+    trace,
+    popSnapshots,
     storage,
     temple,
     pantheon,
@@ -526,7 +600,7 @@ function startTemporaryPantheonBurst(options = {}) {
 test('runtime attaches, predicts the supplied save and keeps aggressive defaults', () => {
   const harness = createHarness();
   const { base, baseConfig } = harness;
-  assert.equal(base.version, '3.0.0');
+  assert.equal(base.version, '3.1.0');
   assert.equal(base.getAdvancedStatus().running, true);
   assert.equal(base.getAdvancedStatus().prediction.name, 'Ruin');
   assert.equal(base.getAdvancedStatus().prediction.backfire, true);
@@ -553,7 +627,7 @@ test('runtime attaches, predicts the supplied save and keeps aggressive defaults
   assert.equal(base.getAdvancedStatus().running, true);
 });
 
-test('unwanted FtHoF outcomes advance through Ruin and Frenzy with Haggler\'s Charm', () => {
+test('unwanted FtHoF outcomes advance only to the start of a Frenzy and Click Frenzy pair', () => {
   const harness = createHarness({ includeAdvanceSpell: true, spellsCastTotal: 25 });
   const minigame = harness.game.Objects['Wizard tower'].minigame;
 
@@ -565,18 +639,56 @@ test('unwanted FtHoF outcomes advance through Ruin and Frenzy with Haggler\'s Ch
   harness.runtime.runControlTick();
 
   const status = harness.base.getAdvancedStatus();
-  assert.equal(harness.calls.advanceCast, 2, 'ordinary Frenzy is a default skip target');
+  assert.equal(harness.calls.advanceCast, 1, 'the bridge Frenzy must be held for the dual-cast pair');
   assert.equal(harness.calls.fthofCast, 0, 'queue advancement must not cast FtHoF itself');
-  assert.equal(minigame.spellsCastTotal, 27);
-  assert.equal(status.prediction.name, 'Click Frenzy');
+  assert.equal(minigame.spellsCastTotal, 26);
+  assert.equal(status.prediction.name, 'Frenzy');
   assert.equal(status.lastFtHoFAdvance.ok, true);
   assert.equal(status.lastFtHoFAdvance.spellKey, "haggler's charm");
-  assert.equal(status.lastFtHoFAdvance.skipped.name, 'Frenzy');
-  assert.equal(status.lastFtHoFAdvance.next.name, 'Click Frenzy');
+  assert.equal(status.lastFtHoFAdvance.skipped.name, 'Ruin');
+  assert.equal(status.lastFtHoFAdvance.next.name, 'Frenzy');
+  assert.equal(harness.runtime.state.queuePlan.action, 'hold');
+  assert.equal(harness.runtime.state.queuePlan.first.name, 'Frenzy');
+  assert.equal(harness.runtime.state.queuePlan.second.name, 'Click Frenzy');
 
   harness.runtime.state.lastFtHoFAdvanceAt = 0;
   harness.runtime.runControlTick();
-  assert.equal(harness.calls.advanceCast, 2, 'a desired Click Frenzy must be held for a combo');
+  assert.equal(harness.calls.advanceCast, 1, 'the armed pair must remain parked');
+});
+
+test('queue advancement waits for the high-magic band instead of recasting at bare cost', () => {
+  const harness = createHarness({
+    includeAdvanceSpell: true,
+    spellsCastTotal: 28,
+    magic: 112,
+    magicM: 112,
+    advanceSpellCost: 20
+  });
+  const minigame = harness.game.Objects['Wizard tower'].minigame;
+
+  assert.equal(harness.calls.advanceCast, 1, 'the first burn may run from a full magic bar');
+  assert.equal(minigame.magic, 92);
+
+  harness.runtime.state.lastFtHoFAdvanceAt = 0;
+  harness.runtime.runControlTick();
+  let status = harness.base.getAdvancedStatus();
+  assert.equal(harness.calls.advanceCast, 1,
+    '92 magic is affordable but must wait because it would fall back into the slow band');
+  assert.ok(status.advanceMagicGate);
+  assert.equal(status.advanceMagicGate.ready, false);
+  assert.equal(status.advanceMagicGate.currentMagic, 92);
+  assert.ok(status.advanceMagicGate.threshold > 109 &&
+    status.advanceMagicGate.threshold < 110);
+  assert.ok(status.advanceMagicGate.targetPostCastMagic > 89);
+
+  minigame.magic = 110;
+  harness.runtime.state.lastFtHoFAdvanceAt = 0;
+  harness.runtime.runControlTick();
+  status = harness.base.getAdvancedStatus();
+  assert.equal(harness.calls.advanceCast, 2,
+    'the next burn runs after regeneration returns to the high-magic band');
+  assert.equal(minigame.magic, 90);
+  assert.equal(status.lastFtHoFAdvance.magicGate.ready, true);
 });
 
 test('panel minimize button collapses and restores the runtime UI', () => {
@@ -979,6 +1091,235 @@ test('stop during an active Godzamok burst synchronously repurchases and restore
   harness.base.stop();
   assert.equal(harness.calls.pantheonUseSwap, 2,
     'repeated stop without debt must not spend another swap');
+});
+
+function createMegaComboHarness(overrides = {}) {
+  const buildingSpecial = {
+    name: 'Building special', type: { name: 'building buff' },
+    time: 900, maxTime: 900, multCpS: 10, multClick: 1
+  };
+  const harness = createHarness({
+    onAscend: true,
+    seed: 'nmoqq',
+    spellsCastTotal: 26,
+    wizardAmount: 694,
+    wizardLevel: 1,
+    wizardUnitPrice: 10,
+    wizardReverseUnitPrice: 2.5,
+    wizardSellMultiplier: 0.25,
+    wizardStoredTotalCps: 694,
+    magic: 112,
+    magicM: 112,
+    dynamicMagicCosts: true,
+    castEffects: ['frenzy', 'click frenzy'],
+    cookies: 200_000,
+    cookiesPs: 100,
+    godzamokLevel: 1,
+    simulateGodzamokOnSale: true,
+    buffs: { 'Building special': buildingSpecial },
+    ...overrides
+  });
+  harness.base.configure({
+    v3: {
+      purchase: { enabled: false },
+      fthof: {
+        autoCast: true,
+        autoAdvance: true,
+        dualCast: {
+          enabled: true,
+          tailLeadSeconds: 11.5,
+          minimumOverlapSeconds: 4
+        }
+      },
+      godzamok: {
+        enabled: true,
+        optionalCombinedSales: true,
+        protectTopCpsBuildings: 3,
+        targetCombinedSellQuantity: 600,
+        maxCombinedSellQuantity: 1000,
+        minimumPostSaleClickGainRatio: 1.25
+      }
+    }
+  });
+  harness.game.OnAscend = false;
+  return harness;
+}
+
+function runMegaComboToTail(harness) {
+  harness.runtime.runControlTick();
+  assert.equal(harness.runtime.state.comboPhase, 'dualcast-waiting-tail');
+  assert.equal(harness.calls.fthofCast, 1);
+  harness.game.buffs['Building special'].time = 300;
+  harness.game.buffs.Frenzy.time = 300;
+  harness.runtime.runControlTick();
+}
+
+test('armed dual-cast pair freezes a refund-aware full-repurchase bank reserve', () => {
+  const harness = createMegaComboHarness({
+    buffs: {},
+    cookies: 50_000
+  });
+  harness.runtime.runControlTick();
+
+  let status = harness.base.getAdvancedStatus();
+  assert.equal(status.queuePlan.action, 'hold');
+  assert.equal(status.queuePlan.first.name, 'Frenzy');
+  assert.equal(status.queuePlan.second.name, 'Click Frenzy');
+  assert.equal(status.comboReserve.towerPlan.wizardTowersToSell, 613);
+  assert.equal(status.comboReserve.towerPlan.targetWizardTowersAfterSell, 81);
+  assert.equal(status.comboReserve.salePlan.grossBuyback, 6743);
+  assert.equal(status.comboReserve.salePlan.guaranteedRefund, 919);
+  assert.equal(status.comboReserve.salePlan.emergencyReserve, 60_000);
+  assert.equal(status.comboReserve.requiredPreSaleBank, 66_161.15);
+  assert.ok(Math.abs(status.comboReserve.shortfall - 16_161.15) < 1e-8);
+  assert.equal(status.comboReserve.ready, false);
+  assert.equal(harness.baseConfig.reserveCookiesMode, 'custom');
+  assert.equal(harness.baseConfig.customReserveCookies, 66_161.15);
+  assert.equal(harness.calls.buy, 0);
+
+  harness.game.cookies = 66_161.15;
+  harness.runtime.runControlTick();
+  status = harness.base.getAdvancedStatus();
+  assert.equal(status.comboReserve.ready, true);
+  assert.equal(status.comboReserve.shortfall, 0);
+  assert.equal(harness.calls.buy, 0, 'an armed pair must not spend its recovery reserve');
+});
+
+test('grand combo executes journal, sale, magic recompute, spawn, rebuild, then pop in order', () => {
+  const harness = createMegaComboHarness();
+  runMegaComboToTail(harness);
+
+  const status = harness.base.getAdvancedStatus();
+  const wizard = harness.game.Objects['Wizard tower'];
+  assert.equal(status.comboPhase, 'godzamok-clicking');
+  assert.equal(harness.calls.fthofCast, 2);
+  assert.equal(wizard.amount, 694);
+  assert.equal(harness.game.Objects['Wizard tower'].minigame.magicM, 45);
+  assert.equal(harness.game.hasBuff('Devastation').multClick, 7.13);
+  assert.ok(harness.game.hasBuff('Click frenzy'));
+  assert.ok(status.recovery, 'journal remains until the verified click window ends');
+  assert.equal(status.recovery.phase, 'burst');
+  assert.equal(status.recovery.buildings[0].sold, 0,
+    'buildings are fully rebuilt before the second shimmer is popped');
+
+  const firstJournal = harness.trace.findIndex(item => item.startsWith('journal:prepared:'));
+  const firstSale = harness.trace.findIndex(item => item.startsWith('sell:Wizard tower:'));
+  const magicRecompute = harness.trace.indexOf('computeMagicM');
+  const secondCast = harness.trace.indexOf('cast:2');
+  const rebuild = harness.trace.findIndex(item => item.startsWith('buy:Wizard tower:'));
+  const secondPop = harness.trace.indexOf('pop:click frenzy');
+  assert.ok(firstJournal >= 0 && firstJournal < firstSale);
+  assert.ok(firstSale < magicRecompute);
+  assert.ok(magicRecompute < secondCast);
+  assert.ok(secondCast < rebuild);
+  assert.ok(rebuild < secondPop);
+  const popSnapshot = harness.popSnapshots.find(item => item.effect === 'click frenzy');
+  assert.equal(popSnapshot.wizardAmount, 694);
+  assert.equal(popSnapshot.recoveryPhase, 'rebuilt-before-pop');
+
+  harness.runtime.state.comboEndsAt = Date.now() - 1;
+  harness.runtime.runControlTick();
+  const completed = harness.base.getAdvancedStatus();
+  assert.equal(completed.recovery, null);
+  assert.equal(completed.comboPhase, 'idle');
+  assert.equal(completed.megaComboPlan, null);
+  assert.equal(completed.lastMegaComboResult.recovered, true);
+  assert.notEqual(harness.baseConfig.reserveCookiesMode, 'custom');
+});
+
+test('second FtHoF exception after selling immediately rolls back and never pops the finisher', () => {
+  const harness = createMegaComboHarness({ castThrowsAt: 2 });
+  runMegaComboToTail(harness);
+
+  const status = harness.base.getAdvancedStatus();
+  assert.ok(harness.calls.sell > 0);
+  assert.equal(harness.game.Objects['Wizard tower'].amount, 694);
+  assert.equal(harness.trace.includes('pop:click frenzy'), false);
+  assert.equal(harness.game.hasBuff('Click frenzy'), 0);
+  assert.equal(status.recovery, null);
+  assert.equal(status.comboPhase, 'idle');
+  assert.equal(status.megaComboPlan, null);
+  assert.equal(status.heldSecondShimmer, null);
+  assert.equal(status.lastMegaComboResult.ok, false);
+  assert.equal(status.lastMegaComboResult.reason, 'fthof-cast-exception');
+});
+
+test('a second-cast exception after shimmer spawn neutralizes the orphan before rollback', () => {
+  const harness = createMegaComboHarness({ castThrowsAfterSpawnAt: 2 });
+  runMegaComboToTail(harness);
+  const status = harness.base.getAdvancedStatus();
+  const secondShimmer = harness.game.shimmers.find(shimmer => shimmer.id === 'spell-2');
+  assert.ok(secondShimmer);
+  assert.equal(secondShimmer.life, 0);
+  assert.equal(harness.trace.includes('pop:click frenzy'), false);
+  assert.equal(harness.game.Objects['Wizard tower'].amount, 694);
+  assert.equal(status.recovery, null);
+  assert.equal(status.lastMegaComboResult.reason, 'fthof-cast-exception-after-commit');
+});
+
+test('failed buyback neutralizes the held finisher and keeps durable recovery debt', () => {
+  const harness = createMegaComboHarness({ wizardBuySucceeds: false });
+  runMegaComboToTail(harness);
+
+  const status = harness.base.getAdvancedStatus();
+  assert.equal(harness.trace.includes('cast:2'), true);
+  assert.equal(harness.trace.includes('pop:click frenzy'), false);
+  assert.equal(harness.game.hasBuff('Click frenzy'), 0);
+  assert.equal(harness.game.Objects['Wizard tower'].amount, 81);
+  assert.ok(status.recovery);
+  assert.equal(status.comboPhase, 'recovery');
+  assert.equal(status.recovery.buildings[0].sold, 613);
+  assert.equal(status.heldSecondShimmer, null);
+  assert.equal(status.lastMegaComboResult.ok, false);
+  assert.ok(harness.storage.size > 0, 'the recovery journal must survive an incomplete buyback');
+});
+
+test('armed pair waits until live magic can fund both casts through a tower sale', () => {
+  const harness = createMegaComboHarness({ magic: 76, magicM: 112 });
+  harness.runtime.runControlTick();
+  const status = harness.base.getAdvancedStatus();
+  assert.equal(harness.calls.fthofCast, 0);
+  assert.equal(status.comboPhase, 'idle');
+  assert.equal(status.comboReserve.ready, false);
+  assert.equal(status.comboReserve.reason, 'waiting-for-dual-cast-magic');
+});
+
+test('all mega-combo off switches block start and abort a waiting pair before sales', () => {
+  for (const toggle of ['autoCast', 'dualCast', 'godzamok']) {
+    const blocked = createMegaComboHarness();
+    if (toggle === 'autoCast') blocked.base.configure({ v3: { fthof: { autoCast: false } } });
+    if (toggle === 'dualCast') blocked.base.configure({ v3: { fthof: { dualCast: { enabled: false } } } });
+    if (toggle === 'godzamok') blocked.base.configure({ v3: { godzamok: { enabled: false } } });
+    blocked.runtime.runControlTick();
+    assert.equal(blocked.calls.fthofCast, 0, `${toggle} off must block the first cast`);
+    assert.equal(blocked.calls.sell, 0);
+
+    const waiting = createMegaComboHarness();
+    waiting.runtime.runControlTick();
+    assert.equal(waiting.runtime.state.comboPhase, 'dualcast-waiting-tail');
+    if (toggle === 'autoCast') waiting.base.configure({ v3: { fthof: { autoCast: false } } });
+    if (toggle === 'dualCast') waiting.base.configure({ v3: { fthof: { dualCast: { enabled: false } } } });
+    if (toggle === 'godzamok') waiting.base.configure({ v3: { godzamok: { enabled: false } } });
+    waiting.runtime.runControlTick();
+    assert.equal(waiting.runtime.state.comboPhase, 'idle', `${toggle} off must abort waiting`);
+    assert.equal(waiting.calls.fthofCast, 1);
+    assert.equal(waiting.calls.sell, 0);
+  }
+});
+
+test('structurally impossible mandatory tower sale never locks normal purchasing', () => {
+  const harness = createMegaComboHarness({ buffs: {} });
+  harness.base.configure({
+    v3: { godzamok: { maxCombinedSellQuantity: 600 } }
+  });
+  harness.runtime.runControlTick();
+  const status = harness.base.getAdvancedStatus();
+  assert.equal(status.comboReserve.active, false);
+  assert.equal(status.comboReserve.ready, false);
+  assert.equal(status.comboReserve.reason, 'mandatory-sales-exceed-cap');
+  assert.equal(status.comboReserve.requiredPreSaleBank, 0);
+  assert.equal(status.comboReserve.holdBuildings, false);
+  assert.notEqual(harness.baseConfig.reserveCookiesMode, 'custom');
 });
 
 let failures = 0;

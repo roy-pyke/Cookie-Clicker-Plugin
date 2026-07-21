@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cookie Clicker CPS Optimizer 3.0
 // @namespace    local.cps.optimizer.v3
-// @version      3.0.0
+// @version      3.1.0
 // @description  Fast growth purchasing, exact FtHoF prediction, automatic buff combos and safe Godzamok recovery.
 // @license      MIT
 // @match        https://orteil.dashnet.org/cookieclicker/*
@@ -24,7 +24,7 @@
     }
   }
 
-  const VERSION = "3.0.0";
+  const VERSION = "3.1.0";
 
   const DEFAULT_CONFIG = {
     enabledAtStartup: false,
@@ -4514,7 +4514,7 @@
   (typeof self !== 'undefined' ? self : this), function () {
   'use strict';
 
-  var CORE_VERSION = '3.0.0';
+  var CORE_VERSION = '3.1.0';
   var COOKIE_CLICKER_VERSION = '2.058';
   var OWN = Object.prototype.hasOwnProperty;
 
@@ -5035,6 +5035,169 @@
   /* Keep queue discoverable both as an export and on the predictor itself. */
   predictFtHoF.queue = predictFtHoFQueue;
 
+  function computeWizardTowerMaxMagic(input) {
+    input = input || {};
+    var towers = Math.max(1, Math.floor(nonNegative(firstDefined(
+      input.wizardTowerCount, input.towers, input.amount), 1)));
+    var level = Math.max(1, Math.floor(nonNegative(firstDefined(
+      input.wizardTowerLevel, input.level), 1)));
+    return Math.floor(4 + Math.pow(towers, 0.6) +
+      Math.log((towers + (level - 1) * 10) / 15 + 1) * 15);
+  }
+
+  function computeFtHoFCost(input) {
+    input = input || {};
+    var maxMagic = nonNegative(firstDefined(input.maxMagic, input.magicM), NaN);
+    if (!Number.isFinite(maxMagic)) return Infinity;
+    var auraMult = nonNegative(firstDefined(input.supremeIntellectAuraMult,
+      input.auraMult), 0);
+    return Math.floor((10 + maxMagic * 0.6) * (1 - 0.1 * auraMult));
+  }
+
+  /*
+   * Find the smallest Wizard tower sale that makes a second FtHoF affordable.
+   * The planner models Cookie Clicker's post-sale magic clamp; selling below
+   * the current magic amount never creates magic and may destroy some of it.
+   */
+  function planWizardTowerDualCast(input, options) {
+    input = input || {};
+    options = options || {};
+    var currentTowers = Math.max(0, Math.floor(nonNegative(firstDefined(
+      input.wizardTowerCount, input.towers), 0)));
+    var level = Math.max(1, Math.floor(nonNegative(firstDefined(
+      input.wizardTowerLevel, input.level), 1)));
+    var currentMagic = nonNegative(firstDefined(input.currentMagic, input.magic), 0);
+    var firstCastCost = nonNegative(firstDefined(input.firstCastCost,
+      input.initialSpellCost), 0);
+    var explicitAvailable = firstDefined(input.magicAvailableForSecond,
+      input.magicAfterFirstCast);
+    var available = typeof explicitAvailable === 'undefined'
+      ? Math.max(0, currentMagic - firstCastCost)
+      : nonNegative(explicitAvailable, 0);
+    var auraMult = nonNegative(firstDefined(input.supremeIntellectAuraMult,
+      input.auraMult), 0);
+    var minKeep = Math.max(1, Math.floor(nonNegative(firstDefined(
+      options.minKeep, input.minKeep), 1)));
+    var maxSell = Math.max(0, Math.floor(nonNegative(firstDefined(
+      options.maxSellQuantity, options.maxSell, input.maxSellQuantity,
+      input.maxSell), currentTowers)));
+    var maximumSell = Math.min(maxSell, Math.max(0, currentTowers - minKeep));
+    var beforeMaxMagic = computeWizardTowerMaxMagic({
+      wizardTowerCount: Math.max(currentTowers, 1), wizardTowerLevel: level
+    });
+    var beforeCost = computeFtHoFCost({
+      maxMagic: beforeMaxMagic, supremeIntellectAuraMult: auraMult
+    });
+    var base = {
+      possible: false,
+      reason: currentTowers <= minKeep ? 'wizard-tower-min-keep' :
+        'no-target-count-allows-second-cast',
+      currentWizardTowers: currentTowers,
+      wizardTowerLevel: level,
+      currentMagic: currentMagic,
+      firstCastCost: firstCastCost,
+      magicAvailableForSecond: available,
+      maxMagicBefore: beforeMaxMagic,
+      spellCostBefore: beforeCost,
+      targetWizardTowersAfterSell: null,
+      wizardTowersToSell: 0,
+      maxMagicAfter: null,
+      secondCastCostAfterSell: null,
+      magicAfterClamp: null
+    };
+
+    if (available >= beforeCost) {
+      base.possible = true;
+      base.reason = 'second-cast-already-affordable';
+      base.targetWizardTowersAfterSell = currentTowers;
+      base.maxMagicAfter = beforeMaxMagic;
+      base.secondCastCostAfterSell = beforeCost;
+      base.magicAfterClamp = Math.min(available, beforeMaxMagic);
+      return base;
+    }
+
+    for (var sell = 1; sell <= maximumSell; sell++) {
+      var target = currentTowers - sell;
+      var maxMagicAfter = computeWizardTowerMaxMagic({
+        wizardTowerCount: target, wizardTowerLevel: level
+      });
+      var secondCost = computeFtHoFCost({
+        maxMagic: maxMagicAfter, supremeIntellectAuraMult: auraMult
+      });
+      var afterClamp = Math.min(available, maxMagicAfter);
+      if (secondCost <= afterClamp) {
+        base.possible = true;
+        base.reason = 'lower-max-magic-for-second-fthof';
+        base.targetWizardTowersAfterSell = target;
+        base.wizardTowersToSell = sell;
+        base.maxMagicAfter = maxMagicAfter;
+        base.secondCastCostAfterSell = secondCost;
+        base.magicAfterClamp = afterClamp;
+        return base;
+      }
+    }
+    return base;
+  }
+
+  function normalizedPredictionEffect(prediction) {
+    return normalizeName(firstDefined(prediction && prediction.effect,
+      prediction && prediction.name, prediction && prediction.effectKey));
+  }
+
+  function grandComboPairScore(first, second) {
+    var a = normalizedPredictionEffect(first);
+    var b = normalizedPredictionEffect(second);
+    var longA = a === 'frenzy' || a === 'building special' || a === 'blood frenzy' ||
+      a === 'elder frenzy';
+    var longB = b === 'frenzy' || b === 'building special' || b === 'blood frenzy' ||
+      b === 'elder frenzy';
+    var clickA = a === 'click frenzy';
+    var clickB = b === 'click frenzy';
+    if (longA && clickB) return 1000;
+    if (clickA && longB) return 925;
+    if (a === 'building special' && b === 'frenzy') return 760;
+    if (a === 'frenzy' && b === 'building special') return 750;
+    return 0;
+  }
+
+  /* Choose an adjacent two-cast target and report how many cheap casts burn to it. */
+  function planFtHoFGrandComboQueue(queue, options) {
+    queue = Array.isArray(queue) ? queue : [];
+    options = options || {};
+    var maxStartOffset = Math.max(0, Math.floor(nonNegative(firstDefined(
+      options.maxStartOffset, options.maxBurns), Math.max(0, queue.length - 2))));
+    var best = null;
+    for (var i = 0; i + 1 < queue.length && i <= maxStartOffset; i++) {
+      var score = grandComboPairScore(queue[i], queue[i + 1]);
+      if (!(score > 0)) continue;
+      var adjusted = score - i * nonNegative(options.burnPenalty, 8);
+      if (!best || adjusted > best.adjustedScore ||
+        (adjusted === best.adjustedScore && i < best.targetOffset)) {
+        best = {
+          action: i > 0 ? 'advance' : 'hold',
+          reason: 'adjacent-grand-combo-pair',
+          targetOffset: i,
+          burnCount: i,
+          score: score,
+          adjustedScore: adjusted,
+          first: queue[i],
+          second: queue[i + 1]
+        };
+      }
+    }
+    if (best) return best;
+    return {
+      action: 'wait',
+      reason: queue.length < 2 ? 'prediction-queue-too-short' : 'no-grand-combo-pair',
+      targetOffset: null,
+      burnCount: 0,
+      score: 0,
+      adjustedScore: 0,
+      first: null,
+      second: null
+    };
+  }
+
   function predictionBuffType(prediction) {
     if (!prediction) return '';
     var direct = firstDefined(prediction.buffType, prediction.type);
@@ -5385,6 +5548,395 @@
     return { known: false, cost: function () { return 0; } };
   }
 
+  function refundValueModel(building, maxQuantity) {
+    var array = firstDefined(building.guaranteedRefunds, building.refunds,
+      building.saleRefunds);
+    if (Array.isArray(array)) {
+      var prefix = [0];
+      for (var i = 0; i < maxQuantity; i++) {
+        prefix.push(prefix[prefix.length - 1] +
+          nonNegative(array[i], i ? array[i - 1] : 0));
+      }
+      return { known: true, value: function (quantity) { return prefix[quantity]; } };
+    }
+    var valueFunction = firstDefined(building.guaranteedRefundForQuantity,
+      building.refundForQuantity, building.saleRefundForQuantity);
+    if (typeof valueFunction === 'function') {
+      return {
+        known: true,
+        value: function (quantity) {
+          return nonNegative(valueFunction(quantity, building), 0);
+        }
+      };
+    }
+    var byQuantity = firstDefined(building.guaranteedRefundByQuantity,
+      building.refundByQuantity, building.saleRefundByQuantity);
+    if (byQuantity && typeof byQuantity === 'object') {
+      return {
+        known: true,
+        value: function (quantity) {
+          var exact = firstDefined(byQuantity[quantity], byQuantity[String(quantity)]);
+          return nonNegative(exact, 0);
+        }
+      };
+    }
+    var perUnit = firstDefined(building.guaranteedRefundPerUnit,
+      building.refundPerUnit, building.saleRefundPerUnit);
+    if (typeof perUnit !== 'undefined') {
+      perUnit = nonNegative(perUnit, 0);
+      return { known: true, value: function (quantity) { return perUnit * quantity; } };
+    }
+    /* Zero is always a safe guaranteed-refund lower bound. */
+    return { known: false, value: function () { return 0; } };
+  }
+
+  function grandComboCandidateList(input) {
+    var direct = firstDefined(input && input.sales, input && input.candidates,
+      input && input.buildings, []);
+    return Array.isArray(direct) ? direct.slice() : [];
+  }
+
+  function mergeMandatoryWizardSale(candidates, input, options) {
+    var spec = firstDefined(options.mandatoryWizardSale, options.wizardTowerSale,
+      input.mandatoryWizardSale, input.wizardTowerSale);
+    if (typeof spec === 'undefined' || spec === null || spec === false) return candidates;
+    if (typeof spec === 'number') spec = { plannedQuantity: spec };
+    if (!spec || typeof spec !== 'object') return candidates;
+
+    var wantedId = firstDefined(spec.id, spec.buildingId, 7);
+    var source = candidates.filter(function (candidate) {
+      return candidate && (candidate.id === wantedId ||
+        normalizeName(candidate.name) === 'wizard tower');
+    })[0];
+    var merged = copyObject(source);
+    Object.keys(spec).forEach(function (key) { merged[key] = spec[key]; });
+    merged.id = firstDefined(merged.id, merged.buildingId, wantedId);
+    merged.name = firstDefined(merged.name, 'Wizard tower');
+    merged.mandatory = true;
+    merged.plannedQuantity = firstDefined(spec.plannedQuantity, spec.quantity,
+      spec.sellQuantity, spec.wizardTowersToSell, spec.amountToSell);
+    if (source) merged.amount = source.amount;
+
+    var replaced = false;
+    var output = candidates.map(function (candidate) {
+      if (!replaced && candidate && (candidate.id === merged.id ||
+        normalizeName(candidate.name) === 'wizard tower')) {
+        replaced = true;
+        return merged;
+      }
+      return candidate;
+    });
+    if (!replaced) output.push(merged);
+    return output;
+  }
+
+  function emptyGrandComboSalesPlan(reason, details) {
+    details = details || {};
+    return {
+      action: 'none',
+      reason: reason || 'no-combo-sales',
+      sales: [],
+      skipped: details.skipped || [],
+      totalQuantity: 0,
+      totalCpsLoss: 0,
+      totalCpsShare: 0,
+      gross: 0,
+      refund: 0,
+      netLoss: 0,
+      requiredBank: nonNegative(details.emergencyReserve, 0),
+      shortfall: Math.max(0, nonNegative(details.emergencyReserve, 0) -
+        nonNegative(details.bank, 0)),
+      grossBuyback: 0,
+      guaranteedRefund: 0,
+      requiredPreSaleBank: nonNegative(details.emergencyReserve, 0),
+      bank: nonNegative(details.bank, 0),
+      funded: false,
+      targetTotalSold: details.targetTotalSold,
+      targetReached: false,
+      recoveryCostBuffer: details.recoveryCostBuffer,
+      emergencyReserve: nonNegative(details.emergencyReserve, 0),
+      confidence: 'conditional',
+      limits: details.limits || {}
+    };
+  }
+
+  /*
+   * Plan a combined dual-cast/Godzamok sale without mutating its candidates.
+   * Mandatory sales (normally Wizard towers) are placed first. Optional
+   * Wizard-tower rows are always excluded so the tower sale cannot be counted
+   * twice. The bank requirement deliberately applies its buffer exactly once:
+   *   max(0, gross buyback * buffer - guaranteed refund) + emergency reserve.
+   */
+  function planGrandComboSales(input, options) {
+    input = input || {};
+    options = options || input.options || {};
+    var candidates = mergeMandatoryWizardSale(grandComboCandidateList(input), input, options);
+    var bank = nonNegative(firstDefined(options.bank, input.bank, input.cookies), 0);
+    var buffer = Math.max(1, nonNegative(firstDefined(options.recoveryCostBuffer,
+      options.buybackBuffer, options.buffer, input.recoveryCostBuffer,
+      input.buybackBuffer), 1.05));
+    var emergencyReserve = nonNegative(firstDefined(options.emergencyReserve,
+      options.emergencyCookies, input.emergencyReserve, input.emergencyCookies), 0);
+    var opportunitySeconds = nonNegative(firstDefined(options.cpsOpportunitySeconds,
+      options.opportunitySeconds, options.saleExposureSeconds,
+      input.cpsOpportunitySeconds, input.opportunitySeconds), 1);
+    var inferredTotalCps = candidates.reduce(function (sum, candidate) {
+      return sum + nonNegative(firstDefined(candidate && candidate.totalCps,
+        candidate && candidate.cpsTotal, candidate && candidate.cps), 0);
+    }, 0);
+    var totalCps = nonNegative(firstDefined(options.totalCps, input.totalCps,
+      input.currentCps, input.cookiesPs, inferredTotalCps), inferredTotalCps);
+    var maxCpsShare = clamp(nonNegative(firstDefined(options.maxCpsShare,
+      options.maxTotalCpsFraction, input.maxCpsShare), 0.05), 0, 1);
+    var maxCpsLoss = totalCps * maxCpsShare;
+    var defaultKeep = Math.max(0, Math.floor(nonNegative(firstDefined(
+      options.minKeep, input.minKeep), 0)));
+    var maxQuantityValue = firstDefined(options.maxSellQuantity, options.maxTotalSold,
+      input.maxSellQuantity, input.maxTotalSold, Infinity);
+    var maxQuantity = maxQuantityValue === Infinity ? Infinity :
+      Math.max(0, Math.floor(finiteNumber(maxQuantityValue, 0)));
+    var targetValue = firstDefined(options.targetTotalSold, options.targetSellQuantity,
+      input.targetTotalSold, input.targetSellQuantity, maxQuantity);
+    var targetTotalSold = targetValue === Infinity ? Infinity :
+      Math.max(0, Math.floor(finiteNumber(targetValue, 0)));
+    if (maxQuantity !== Infinity) targetTotalSold = Math.min(targetTotalSold, maxQuantity);
+    var protectedNames = ['cursor', 'temple', 'wizard tower'];
+    var extraProtected = firstDefined(options.protectedBuildings,
+      input.protectedBuildings, []);
+    if (!Array.isArray(extraProtected)) extraProtected = [extraProtected];
+    protectedNames = protectedNames.concat(extraProtected.map(normalizeName));
+    var protectedSet = {};
+    protectedNames.forEach(function (name) { protectedSet[slugName(name)] = true; });
+    var protectedIds = { 0: true, 6: true, 7: true };
+    var extraIds = firstDefined(options.protectedIds, input.protectedIds, []);
+    if (!Array.isArray(extraIds)) extraIds = [extraIds];
+    extraIds.forEach(function (id) { protectedIds[id] = true; });
+
+    var skipped = [];
+    var mandatory = [];
+    var optional = [];
+    var mandatoryFailure = null;
+    var seen = {};
+    candidates.forEach(function (candidate, index) {
+      if (!candidate) return;
+      var id = firstDefined(candidate.id, candidate.buildingId, index);
+      var name = String(firstDefined(candidate.name, id, 'building-' + index));
+      var identity = String(id) + '|' + slugName(name);
+      if (seen[identity]) {
+        skipped.push({ id: id, name: name, reason: 'duplicate-candidate' });
+        return;
+      }
+      seen[identity] = true;
+      var isMandatory = candidate.mandatory === true;
+      var isWizard = id === 7 || normalizeName(name) === 'wizard tower';
+      if (isWizard && !isMandatory) {
+        skipped.push({ id: id, name: name, reason: 'optional-wizard-tower-excluded' });
+        return;
+      }
+      var amount = Math.max(0, Math.floor(nonNegative(candidate.amount, 0)));
+      var keep = isMandatory
+        ? Math.max(0, Math.floor(nonNegative(firstDefined(candidate.minKeep,
+          options.mandatoryMinKeep, input.mandatoryMinKeep, 1), 1)))
+        : Math.max(defaultKeep, Math.floor(nonNegative(firstDefined(
+          candidate.minKeep, defaultKeep), defaultKeep)));
+      var sellable = Math.max(0, amount - keep);
+      var plannedValue = firstDefined(candidate.plannedQuantity,
+        candidate.quantity, candidate.maxSellQuantity);
+      var plannedQuantity = typeof plannedValue === 'undefined' ? sellable :
+        Math.max(0, Math.floor(nonNegative(plannedValue, 0)));
+      if (isMandatory && plannedQuantity > sellable) {
+        mandatoryFailure = {
+          id: id,
+          name: name,
+          reason: 'mandatory-sale-not-fully-sellable',
+          requestedQuantity: plannedQuantity,
+          sellableQuantity: sellable
+        };
+        skipped.push(mandatoryFailure);
+        return;
+      }
+      var quantityLimit = Math.min(sellable, plannedQuantity);
+      if (!(quantityLimit > 0)) {
+        skipped.push({ id: id, name: name, reason: isMandatory ?
+          'mandatory-sale-not-sellable' : 'nothing-sellable' });
+        return;
+      }
+      if (!isMandatory && (candidate.protected === true ||
+        protectedSet[slugName(name)] || protectedIds[id] === true)) {
+        skipped.push({ id: id, name: name, reason: 'protected' });
+        return;
+      }
+      var totalBuildingCps = nonNegative(firstDefined(candidate.totalCps,
+        candidate.cpsTotal, candidate.cps), 0);
+      var cpsPerUnit = nonNegative(firstDefined(candidate.cpsPerUnit,
+        candidate.unitCps, amount > 0 ? totalBuildingCps / amount : 0), 0);
+      var grossModel = recoveryCostModel(candidate, quantityLimit);
+      if (!grossModel.known) {
+        var unknownCost = { id: id, name: name, reason: 'unknown-buyback-cost' };
+        skipped.push(unknownCost);
+        if (isMandatory) mandatoryFailure = unknownCost;
+        return;
+      }
+      var refundModel = refundValueModel(candidate, quantityLimit);
+      var grossOne = grossModel.cost(1);
+      var grossAtLimit = grossModel.cost(quantityLimit);
+      var refundAtLimit = refundModel.value(quantityLimit);
+      if (!Number.isFinite(grossOne) || !Number.isFinite(grossAtLimit)) {
+        var invalidCost = { id: id, name: name, reason: 'invalid-buyback-cost' };
+        skipped.push(invalidCost);
+        if (isMandatory) mandatoryFailure = invalidCost;
+        return;
+      }
+      var row = {
+        candidate: candidate,
+        id: id,
+        name: name,
+        amount: amount,
+        keep: keep,
+        quantityLimit: quantityLimit,
+        mandatory: isMandatory,
+        cpsPerUnit: cpsPerUnit,
+        grossModel: grossModel,
+        refundModel: refundModel,
+        economicCostPerUnit: (Math.max(0, grossAtLimit - refundAtLimit) +
+          cpsPerUnit * opportunitySeconds * quantityLimit) / quantityLimit
+      };
+      if (isMandatory) mandatory.push(row); else optional.push(row);
+    });
+
+    if (mandatoryFailure) {
+      return emptyGrandComboSalesPlan(mandatoryFailure.reason, {
+        skipped: skipped,
+        bank: bank,
+        emergencyReserve: emergencyReserve,
+        recoveryCostBuffer: buffer,
+        targetTotalSold: targetTotalSold,
+        limits: { maxSellQuantity: maxQuantity, maxCpsShare: maxCpsShare,
+          maxCpsLoss: maxCpsLoss }
+      });
+    }
+
+    mandatory.sort(function (a, b) {
+      var aWizard = a.id === 7 || normalizeName(a.name) === 'wizard tower';
+      var bWizard = b.id === 7 || normalizeName(b.name) === 'wizard tower';
+      return (bWizard ? 1 : 0) - (aWizard ? 1 : 0) ||
+        String(a.id).localeCompare(String(b.id));
+    });
+    optional.sort(function (a, b) {
+      return a.economicCostPerUnit - b.economicCostPerUnit ||
+        a.cpsPerUnit - b.cpsPerUnit || String(a.id).localeCompare(String(b.id));
+    });
+
+    var sales = [];
+    var totalQuantity = 0;
+    var totalCpsLoss = 0;
+    var gross = 0;
+    var refund = 0;
+    var allRefundsKnown = true;
+
+    function appendSale(row, quantity) {
+      quantity = Math.max(0, Math.floor(quantity));
+      if (!(quantity > 0)) return;
+      var saleGross = nonNegative(row.grossModel.cost(quantity), Infinity);
+      var saleRefund = nonNegative(row.refundModel.value(quantity), 0);
+      var saleNetLoss = Math.max(0, saleGross - saleRefund);
+      var cpsLoss = row.cpsPerUnit * quantity;
+      sales.push({
+        id: row.id,
+        name: row.name,
+        quantity: quantity,
+        amountBefore: row.amount,
+        amountAfter: row.amount - quantity,
+        cpsPerUnit: row.cpsPerUnit,
+        cpsLoss: cpsLoss,
+        cpsShare: totalCps > 0 ? cpsLoss / totalCps : 0,
+        grossBuyback: saleGross,
+        guaranteedRefund: saleRefund,
+        netLoss: saleNetLoss,
+        cpsOpportunityCost: cpsLoss * opportunitySeconds,
+        economicCost: saleNetLoss + cpsLoss * opportunitySeconds,
+        mandatory: row.mandatory,
+        refundKnown: row.refundModel.known
+      });
+      totalQuantity += quantity;
+      totalCpsLoss += cpsLoss;
+      gross += saleGross;
+      refund += saleRefund;
+      if (!row.refundModel.known) allRefundsKnown = false;
+    }
+
+    for (var mandatoryIndex = 0; mandatoryIndex < mandatory.length; mandatoryIndex++) {
+      var mandatoryRow = mandatory[mandatoryIndex];
+      if (maxQuantity !== Infinity && totalQuantity + mandatoryRow.quantityLimit > maxQuantity) {
+        return emptyGrandComboSalesPlan('mandatory-sales-exceed-cap', {
+          skipped: skipped,
+          bank: bank,
+          emergencyReserve: emergencyReserve,
+          recoveryCostBuffer: buffer,
+          targetTotalSold: targetTotalSold,
+          limits: { maxSellQuantity: maxQuantity, maxCpsShare: maxCpsShare,
+            maxCpsLoss: maxCpsLoss }
+        });
+      }
+      appendSale(mandatoryRow, mandatoryRow.quantityLimit);
+    }
+
+    optional.forEach(function (row) {
+      if (maxQuantity !== Infinity && totalQuantity >= maxQuantity) return;
+      if (targetTotalSold !== Infinity && totalQuantity >= targetTotalSold) return;
+      var quantity = row.quantityLimit;
+      if (maxQuantity !== Infinity) quantity = Math.min(quantity, maxQuantity - totalQuantity);
+      if (targetTotalSold !== Infinity) quantity = Math.min(quantity, targetTotalSold - totalQuantity);
+      if (row.cpsPerUnit > 0) {
+        quantity = Math.min(quantity, Math.floor(
+          Math.max(0, maxCpsLoss - totalCpsLoss) / row.cpsPerUnit + 1e-12));
+      }
+      if (quantity > 0) appendSale(row, quantity);
+    });
+
+    var netLoss = Math.max(0, gross - refund);
+    var requiredBank = Math.max(0, gross * buffer - refund) + emergencyReserve;
+    var shortfall = Math.max(0, requiredBank - bank);
+    var targetReached = targetTotalSold === Infinity ? true : totalQuantity >= targetTotalSold;
+    var action = !sales.length ? 'none' : (shortfall > 0 ? 'reserve' : 'sell');
+    var reason = !sales.length ? 'no-combo-sales' :
+      (shortfall > 0 ? 'combo-recovery-bank-shortfall' :
+        (targetReached ? 'target-total-sold-reached' : 'partial-safe-sales'));
+    return {
+      action: action,
+      reason: reason,
+      sales: sales,
+      skipped: skipped,
+      totalQuantity: totalQuantity,
+      totalCpsLoss: totalCpsLoss,
+      totalCpsShare: totalCps > 0 ? totalCpsLoss / totalCps : 0,
+      gross: gross,
+      refund: refund,
+      netLoss: netLoss,
+      requiredBank: requiredBank,
+      shortfall: shortfall,
+      grossBuyback: gross,
+      guaranteedRefund: refund,
+      requiredPreSaleBank: requiredBank,
+      bank: bank,
+      funded: shortfall <= 0,
+      targetTotalSold: targetTotalSold,
+      targetReached: targetReached,
+      recoveryCostBuffer: buffer,
+      emergencyReserve: emergencyReserve,
+      cpsOpportunitySeconds: opportunitySeconds,
+      estimatedClickMultiplier: 1 + totalQuantity * nonNegative(firstDefined(
+        options.godzamokRate, input.godzamokRate), 0.01),
+      confidence: allRefundsKnown ? 'exact' : 'conservative',
+      limits: {
+        maxSellQuantity: maxQuantity,
+        maxCpsShare: maxCpsShare,
+        maxCpsLoss: maxCpsLoss,
+        minKeep: defaultKeep
+      }
+    };
+  }
+
   function planGodzamokSale(input, options) {
     input = input || {};
     options = options || input.options || {};
@@ -5560,6 +6112,12 @@
     predictFtHoF: predictFtHoF,
     predictFtHoFQueue: predictFtHoFQueue,
     predictFtHoFSequence: predictFtHoFQueue,
+    computeWizardTowerMaxMagic: computeWizardTowerMaxMagic,
+    computeFtHoFCost: computeFtHoFCost,
+    planWizardTowerDualCast: planWizardTowerDualCast,
+    planFtHoFGrandComboQueue: planFtHoFGrandComboQueue,
+    planGrandComboSales: planGrandComboSales,
+    planComboSales: planGrandComboSales,
     findComplementaryBuff: findComplementaryBuff,
     planGrowthPurchase: planPurchaseCandidates,
     planPurchaseCandidates: planPurchaseCandidates,
@@ -5628,7 +6186,12 @@
       luckyReserveSeconds: 6000,
       bootstrapUntilBuildings: 300,
       bulkQuantities: [100, 10, 1],
-      safeUpgradeBankRatio: 0.10
+      safeUpgradeBankRatio: 0.10,
+      comboReserve: {
+        enabled: true,
+        emergencyCpsSeconds: 600,
+        holdWhenQueueArmed: true
+      }
     },
 
     fthof: {
@@ -5639,22 +6202,44 @@
       clickSpawnedShimmer: true,
       requireNoShimmersBeforeCast: true,
       minimumBuffSeconds: 3,
-      predictionDepth: 8,
+      predictionDepth: 16,
       advanceCooldownMs: 1000,
       advanceSpellKeys: ["haggler's charm"],
-      positiveEffects: ['click frenzy', 'building special', 'blood frenzy']
+      advanceMinMagicRatio: 0.90,
+      advancePostCastMagicRatio: 0.80,
+      positiveEffects: ['click frenzy', 'building special', 'blood frenzy'],
+      dualCast: {
+        enabled: true,
+        maxAdvanceSkips: 16,
+        bridgeEffects: ['frenzy', 'building special'],
+        finisherEffects: ['click frenzy'],
+        tailLeadSeconds: 11.5,
+        minimumOverlapSeconds: 4,
+        minWizardTowers: 1,
+        maxWizardTowersSold: 1000,
+        holdSecondShimmerUntilRecovery: true
+      }
     },
 
     godzamok: {
       enabled: true,
+      requireDiamondForMegaCombo: true,
       autoSlotTemporarily: false,
       targetSlot: 0,
       minimumSwapsForTemporarySlot: 2,
       minimumClickBuffSeconds: 4,
       maxSellQuantity: 600,
+      maxCombinedSellQuantity: 1000,
+      targetCombinedSellQuantity: 600,
+      requireCombinedTarget: false,
       minKeep: 50,
       maxCpsShare: 0.05,
       recoveryCostBuffer: 1.05,
+      recoveryCoverageRatio: 1,
+      optionalCombinedSales: true,
+      combineWizardTowerSale: true,
+      recoverBeforeSecondShimmerPop: true,
+      allowProjectedComboIncomeForRecovery: false,
       minimumPostSaleClickGainRatio: 1.25,
       clickTailSafetySeconds: 0.65,
       protectNames: ['Cursor', 'Grandma', 'Temple', 'Wizard tower', 'You'],
@@ -5719,8 +6304,16 @@
     predictionQueue: [],
     predictionInput: null,
     runtimeAlgorithmCheck: null,
+    queuePlan: null,
+    megaComboPlan: null,
+    comboReserve: null,
+    heldSecondShimmer: null,
+    lastMegaComboResult: null,
+    goldenHoldForMegaCombo: false,
+    baseReserveOverride: null,
     lastFtHoFAdvanceAt: 0,
     lastFtHoFAdvance: null,
+    advanceMagicGate: null,
     lastPurchaseSeenAt: Date.now(),
     lastBuildingCount: null,
     lastUpgradeCount: null,
@@ -5974,12 +6567,16 @@
     if (!input) {
       state.prediction = null;
       state.predictionQueue = [];
+      state.queuePlan = null;
       return null;
     }
     try {
-      var depth = Math.max(1, Math.floor(finite(state.config.fthof.predictionDepth, 8)));
+      var depth = Math.max(2 + Math.max(0, Math.floor(finite(
+        dualCastConfig().maxAdvanceSkips, 16))),
+        Math.floor(finite(state.config.fthof.predictionDepth, 18)), 2);
       state.predictionQueue = Core.predictFtHoFQueue(input, depth, 0);
       state.prediction = state.predictionQueue[0] || null;
+      refreshGrandComboQueuePlan();
       if (state.prediction) {
         state.prediction.magic = input.currentMagic;
         state.prediction.maxMagic = input.maxMagic;
@@ -6002,6 +6599,58 @@
       recordLog('error', 'FtHoF prediction failed', { message: error.message });
       return null;
     }
+  }
+
+  function dualCastConfig() {
+    return state.config.fthof && state.config.fthof.dualCast || {};
+  }
+
+  function predictionEffectAllowed(prediction, configured) {
+    var effect = normalize(prediction && prediction.effect);
+    return Array.isArray(configured) && configured.map(normalize).indexOf(effect) !== -1;
+  }
+
+  function refreshGrandComboQueuePlan() {
+    var config = dualCastConfig();
+    if (!config.enabled || !Core.planFtHoFGrandComboQueue) {
+      state.queuePlan = null;
+      return null;
+    }
+    var maxBurns = Math.max(0, Math.floor(finite(config.maxAdvanceSkips, 16)));
+    var plan = null;
+    for (var offset = 0; offset + 1 < state.predictionQueue.length &&
+      offset <= maxBurns; offset++) {
+      var first = state.predictionQueue[offset];
+      var second = state.predictionQueue[offset + 1];
+      if (!predictionEffectAllowed(first, config.bridgeEffects) ||
+        !predictionEffectAllowed(second, config.finisherEffects)) continue;
+      var pair = Core.planFtHoFGrandComboQueue([first, second], { maxBurns: 0 });
+      if (!pair || !pair.first || !pair.second) continue;
+      pair.action = offset > 0 ? 'advance' : 'hold';
+      pair.targetOffset = offset;
+      pair.burnCount = offset;
+      pair.adjustedScore = finite(pair.score, 0) - offset * 8;
+      if (!plan || pair.adjustedScore > plan.adjustedScore ||
+        (pair.adjustedScore === plan.adjustedScore && offset < plan.targetOffset)) {
+        plan = pair;
+      }
+    }
+    if (!plan) plan = {
+      action: 'wait', reason: 'no-configured-grand-combo-pair',
+      targetOffset: null, burnCount: 0, first: null, second: null, score: 0,
+      adjustedScore: 0
+    };
+    if (plan) {
+      plan.signature = state.predictionInput ? [
+        state.predictionInput.seed,
+        state.predictionInput.spellsCastTotal,
+        state.predictionInput.season,
+        state.predictionInput.buildingsOwned,
+        state.predictionInput.goldenCookies
+      ].join('|') : '';
+    }
+    state.queuePlan = plan;
+    return plan;
   }
 
   function countGoldenShimmers(game) {
@@ -6226,7 +6875,8 @@
   }
 
   function runGoldenCookieTick() {
-    if (!state.running || !state.config.goldenCookieClicker.enabled || state.criticalLock) return;
+    if (!state.running || !state.config.goldenCookieClicker.enabled || state.criticalLock ||
+      state.goldenHoldForMegaCombo) return;
     var game = root.Game;
     if (!runIsMutable(game) || !Array.isArray(game.shimmers)) return;
     var includeWrath = Boolean(state.config.goldenCookieClicker.includeWrathCookies);
@@ -6413,7 +7063,8 @@
 
   function runFastPurchaseTick(game) {
     if (!state.config.purchase.enabled || state.criticalLock || state.recovery ||
-      state.basePausedForTransaction || !runIsMutable(game)) return;
+      (state.basePausedForTransaction && !(state.comboReserve &&
+        state.comboReserve.holdBuildings)) || !runIsMutable(game)) return;
     updatePurchaseObservation(game);
     var now = nowMs();
     var bootstrap = finite(game.BuildingsOwned, 0) < state.config.purchase.bootstrapUntilBuildings;
@@ -6423,13 +7074,17 @@
     var cps = Math.max(0, finite(game.cookiesPs, 0));
     if (!(bank > 0)) return;
     var luckyReserve = cps * Math.max(0, finite(state.config.purchase.luckyReserveSeconds, 6000));
-    var reserve = Math.min(luckyReserve, bank * clamp(state.config.purchase.reserveBankRatio, 0, 0.95));
+    var ordinaryReserve = Math.min(luckyReserve,
+      bank * clamp(state.config.purchase.reserveBankRatio, 0, 0.95));
+    var hardComboReserve = state.comboReserve && state.comboReserve.active
+      ? Math.max(0, finite(state.comboReserve.requiredPreSaleBank, 0)) : 0;
+    var reserve = Math.max(ordinaryReserve, hardComboReserve);
     var spendable = Math.max(0, bank - reserve);
     if (!(spendable > 0)) return;
     var stalled = cps <= 0 || stalledMs / 1000 >=
       Math.max(0, finite(state.config.purchase.stallFallbackSeconds, 10));
     var ratio = bootstrap ? state.config.purchase.bootstrapMaxSpendRatio : state.config.purchase.normalMaxSpendRatio;
-    var tickBudget = stalled ? bank :
+    var tickBudget = stalled && !(hardComboReserve > 0) ? bank :
       Math.max(0, Math.min(spendable, bank * clamp(ratio, 0.01, 1)));
     var deadline = (root.performance && typeof root.performance.now === 'function'
       ? root.performance.now() : nowMs()) + Math.max(1, finite(state.config.purchase.timeBudgetMs, 5));
@@ -6437,6 +7092,11 @@
 
     while (actions < Math.max(1, state.config.purchase.maxActionsPerTick) && tickBudget > 0) {
       var candidates = buildFastPurchaseCandidates(game, tickBudget);
+      if (state.comboReserve && state.comboReserve.holdBuildings) {
+        candidates = candidates.filter(function (candidate) {
+          return candidate.type !== 'building';
+        });
+      }
       if (!candidates.length) break;
       var plan = Core.planGrowthPurchase({
         bank: bank,
@@ -6448,7 +7108,7 @@
       }, {
         reserve: reserve,
         stallFallbackSeconds: state.config.purchase.stallFallbackSeconds,
-        allowReserveBreak: stalled
+        allowReserveBreak: stalled && !(hardComboReserve > 0)
       });
       if (!plan || plan.action !== 'buy' || !plan.selected) break;
       var result = executeFastPurchase(game, plan.selected);
@@ -6472,6 +7132,30 @@
     }
   }
 
+  function syncBaseComboReserve(required) {
+    required = Math.max(0, finite(required, 0));
+    var enabled = Boolean(state.config.purchase.comboReserve &&
+      state.config.purchase.comboReserve.enabled && required > 0);
+    if (enabled) {
+      if (!state.baseReserveOverride) {
+        var config = original.getConfig() || {};
+        state.baseReserveOverride = {
+          reserveCookiesMode: config.reserveCookiesMode,
+          customReserveCookies: config.customReserveCookies
+        };
+      }
+      original.configure({
+        reserveCookiesMode: 'custom',
+        customReserveCookies: required
+      });
+      return;
+    }
+    if (state.baseReserveOverride) {
+      original.configure(state.baseReserveOverride);
+      state.baseReserveOverride = null;
+    }
+  }
+
   function pauseBasePurchasing(reason) {
     if (state.basePausedForTransaction) return;
     state.suppressSubsystemStop = true;
@@ -6481,7 +7165,8 @@
   }
 
   function resumeBasePurchasing() {
-    if (!state.basePausedForTransaction || !state.running || state.recovery) return;
+    if (!state.basePausedForTransaction || !state.running || state.recovery ||
+      (state.comboReserve && state.comboReserve.holdBuildings)) return;
     original.start();
     state.basePausedForTransaction = false;
   }
@@ -6693,7 +7378,7 @@
           quantity = Math.max(0, Math.floor(finite(quantity, 0)));
           if (typeof building.getReverseSumPrice !== 'function') return Infinity;
           var refund = finite(building.getReverseSumPrice(quantity), Infinity);
-          return Math.ceil(refund / sellMultiplier * state.config.godzamok.recoveryCostBuffer);
+          return Math.ceil(refund / sellMultiplier) + quantity;
         }
       };
     });
@@ -6719,6 +7404,222 @@
       recoveryBudget: budget,
       godzamokRate: rate
     });
+  }
+
+  function godzamokRateForLevel(level) {
+    level = Math.max(0, Math.floor(finite(level, 0)));
+    return level === 1 ? 0.01 : (level === 2 ? 0.005 : (level === 3 ? 0.0025 : 0));
+  }
+
+  function wizardTowerDualCastPlan(game, forecast) {
+    var context = getWizardContext(game);
+    if (!context.tower || !context.minigame || !context.spell ||
+      !Core.planWizardTowerDualCast) return null;
+    var liveMagic = Math.max(0, finite(context.minigame.magic, 0));
+    var maxMagic = Math.max(0, finite(context.minigame.magicM, 0));
+    var firstCost = 0;
+    try {
+      firstCost = forecast
+        ? Math.max(0, finite(context.minigame.getSpellCost(context.spell), Infinity)) : 0;
+    } catch (_error) { firstCost = Infinity; }
+    var available = forecast ? Math.max(0, Math.max(liveMagic, maxMagic) - firstCost) : liveMagic;
+    return Core.planWizardTowerDualCast({
+      wizardTowerCount: Math.max(0, Math.floor(finite(context.tower.amount, 0))),
+      wizardTowerLevel: Math.max(1, Math.floor(finite(context.tower.level, 1))),
+      currentMagic: forecast ? Math.max(liveMagic, maxMagic) : liveMagic,
+      firstCastCost: forecast ? firstCost : 0,
+      magicAvailableForSecond: available,
+      supremeIntellectAuraMult: typeof game.auraMult === 'function'
+        ? Math.max(0, finite(game.auraMult('Supreme Intellect'), 0)) : 0
+    }, {
+      minKeep: Math.max(1, Math.floor(finite(dualCastConfig().minWizardTowers, 1))),
+      maxSellQuantity: Math.max(0, Math.floor(finite(
+        dualCastConfig().maxWizardTowersSold, 1000)))
+    });
+  }
+
+  function comboSaleCandidateSnapshot(game, towerPlan) {
+    var rows = [];
+    var protectedNames = {};
+    (state.config.godzamok.protectNames || []).forEach(function (name) {
+      protectedNames[normalize(name)] = true;
+    });
+    (game.ObjectsById || []).forEach(function (building) {
+      if (!building) return;
+      var amount = Math.max(0, Math.floor(finite(building.amount, 0)));
+      var sellMultiplier = typeof building.getSellMultiplier === 'function'
+        ? Math.max(1e-12, finite(building.getSellMultiplier(), 0.25)) : 0.25;
+      var row = {
+        id: building.id,
+        name: building.name,
+        amount: amount,
+        totalCps: Math.max(0, finite(building.storedTotalCps, 0)) *
+          Math.max(0, finite(game.globalCpsMult, 1)),
+        protected: Boolean(protectedNames[normalize(building.name)]),
+        buybackCostForQuantity: function (quantity) {
+          quantity = Math.max(0, Math.floor(finite(quantity, 0)));
+          if (typeof building.getReverseSumPrice !== 'function') return Infinity;
+          var refund = finite(building.getReverseSumPrice(quantity), Infinity);
+          return Math.ceil(refund / sellMultiplier) + quantity;
+        },
+        refundForQuantity: function (quantity) {
+          quantity = Math.max(0, Math.floor(finite(quantity, 0)));
+          if (typeof building.getReverseSumPrice !== 'function') return 0;
+          var quoted = Math.floor(Math.max(0,
+            finite(building.getReverseSumPrice(quantity), 0)));
+          return Math.max(0, quoted - quantity);
+        }
+      };
+      if (normalize(building.name) === 'wizard tower' && towerPlan &&
+        finite(towerPlan.wizardTowersToSell, 0) > 0) {
+        row.mandatory = true;
+        row.plannedQuantity = Math.floor(towerPlan.wizardTowersToSell);
+        row.minKeep = Math.max(1, Math.floor(finite(dualCastConfig().minWizardTowers, 1)));
+      }
+      rows.push(row);
+    });
+    rows.slice().sort(function (a, b) { return b.totalCps - a.totalCps; })
+      .slice(0, Math.max(0, Math.floor(finite(
+        state.config.godzamok.protectTopCpsBuildings, 3))))
+      .forEach(function (row) { if (!row.mandatory) row.protected = true; });
+    if (!state.config.godzamok.optionalCombinedSales) {
+      rows = rows.filter(function (row) { return row.mandatory; });
+    }
+    return rows;
+  }
+
+  function baselineComboReserveCps(game) {
+    var unbuffed = finite(game && game.unbuffedCps, NaN);
+    if (Number.isFinite(unbuffed) && unbuffed >= 0) return unbuffed;
+    var raw = finite(game && game.cookiesPsRaw, NaN);
+    if (Number.isFinite(raw) && raw >= 0) return raw;
+    var live = Math.max(0, finite(game && game.cookiesPs, 0));
+    var multiplier = 1;
+    var snapshot = captureBuffs(game);
+    Object.keys(snapshot.buffs).forEach(function (key) {
+      multiplier *= Math.max(1e-12, finite(snapshot.buffs[key].multCpS, 1));
+    });
+    return live / Math.max(1, multiplier);
+  }
+
+  function createGrandComboSalePlan(game, towerPlan, levelOverride, emergencyOverride) {
+    if (!Core.planGrandComboSales) return { action: 'none', reason: 'grand-combo-planner-unavailable' };
+    var level = finite(levelOverride, prospectiveGodzamokLevel(game));
+    var emergencySeconds = state.config.purchase.comboReserve
+      ? Math.max(0, finite(state.config.purchase.comboReserve.emergencyCpsSeconds, 600)) : 0;
+    var emergencyReserve = Number.isFinite(Number(emergencyOverride))
+      ? Math.max(0, Number(emergencyOverride))
+      : baselineComboReserveCps(game) * emergencySeconds;
+    return Core.planGrandComboSales({
+      candidates: comboSaleCandidateSnapshot(game, towerPlan),
+      bank: Math.max(0, finite(game.cookies, 0)),
+      totalCps: Math.max(0, finite(game.cookiesPs, 0))
+    }, {
+      bank: Math.max(0, finite(game.cookies, 0)),
+      totalCps: Math.max(0, finite(game.cookiesPs, 0)),
+      recoveryCostBuffer: Math.max(1, finite(state.config.godzamok.recoveryCostBuffer, 1.05)),
+      emergencyReserve: emergencyReserve,
+      cpsOpportunitySeconds: 1,
+      maxSellQuantity: Math.max(0, Math.floor(finite(
+        state.config.godzamok.maxCombinedSellQuantity, 1000))),
+      targetTotalSold: Math.max(0, Math.floor(finite(
+        state.config.godzamok.targetCombinedSellQuantity, 600))),
+      minKeep: Math.max(0, Math.floor(finite(state.config.godzamok.minKeep, 50))),
+      mandatoryMinKeep: Math.max(1, Math.floor(finite(dualCastConfig().minWizardTowers, 1))),
+      maxCpsShare: clamp(state.config.godzamok.maxCpsShare, 0, 1),
+      godzamokRate: godzamokRateForLevel(level),
+      protectedBuildings: state.config.godzamok.protectNames || []
+    });
+  }
+
+  function combinedSaleTargetSatisfied(plan) {
+    return Boolean(plan && (!state.config.godzamok.requireCombinedTarget || plan.targetReached));
+  }
+
+  function godzamokPreflight(game) {
+    if (!state.config.godzamok.enabled) {
+      return { ok: false, reason: 'godzamok-disabled', level: 0 };
+    }
+    var activeLevel = getGodzamokLevel(game);
+    if (activeLevel > 0) {
+      if (state.config.godzamok.requireDiamondForMegaCombo && activeLevel !== 1) {
+        return { ok: false, reason: 'diamond-godzamok-required', level: activeLevel };
+      }
+      return { ok: true, level: activeLevel, temporary: false };
+    }
+    if (!state.config.godzamok.autoSlotTemporarily) {
+      return { ok: false, reason: 'godzamok-not-slotted', level: 0 };
+    }
+    var context = getPantheonContext(game);
+    var required = Math.max(2, Math.floor(finite(
+      state.config.godzamok.minimumSwapsForTemporarySlot, 2)));
+    if (!context.minigame || !context.god || finite(context.minigame.swaps, 0) < required) {
+      return { ok: false, reason: 'temporary-godzamok-preflight-failed', level: 0 };
+    }
+    var level = prospectiveGodzamokLevel(game);
+    if (state.config.godzamok.requireDiamondForMegaCombo && level !== 1) {
+      return { ok: false, reason: 'temporary-slot-would-not-be-diamond', level: level };
+    }
+    return { ok: true, level: level, temporary: true };
+  }
+
+  function clearComboReserve() {
+    var wasHolding = Boolean(state.comboReserve && state.comboReserve.holdBuildings);
+    state.comboReserve = null;
+    syncBaseComboReserve(0);
+    if (wasHolding && state.comboPhase === 'idle' && !state.recovery) resumeBasePurchasing();
+  }
+
+  function updateComboReserve(game) {
+    var reserveConfig = state.config.purchase.comboReserve || {};
+    var queuePlan = state.queuePlan;
+    if (!reserveConfig.enabled || !state.config.fthof.enabled ||
+      !state.config.fthof.autoCast || !dualCastConfig().enabled ||
+      !state.config.godzamok.enabled || !queuePlan ||
+      !queuePlan.first || !queuePlan.second ||
+      (queuePlan.action !== 'advance' && queuePlan.action !== 'hold')) {
+      clearComboReserve();
+      return null;
+    }
+    var towerPlan = wizardTowerDualCastPlan(game, true);
+    var godzamok = godzamokPreflight(game);
+    var salePlan = towerPlan && towerPlan.possible
+      ? createGrandComboSalePlan(game, towerPlan, godzamok.level) : null;
+    var required = salePlan ? Math.max(0, finite(salePlan.requiredPreSaleBank, 0)) : 0;
+    var ready = Boolean(towerPlan && towerPlan.possible && godzamok.ok && salePlan &&
+      salePlan.action === 'sell' && salePlan.funded && combinedSaleTargetSatisfied(salePlan) &&
+      salePlan.totalQuantity > 0 &&
+      finite(salePlan.estimatedClickMultiplier, 1) >= Math.max(1,
+        finite(state.config.godzamok.minimumPostSaleClickGainRatio, 1.25)));
+    var reason = !towerPlan ? 'grimoire-not-ready' :
+      (!towerPlan.possible ? towerPlan.reason :
+        (!godzamok.ok ? godzamok.reason :
+          (salePlan && salePlan.reason || 'grand-combo-sale-plan-unavailable')));
+    var structurallyExecutable = Boolean(salePlan && salePlan.sales && salePlan.sales.length &&
+      (salePlan.action === 'reserve' || salePlan.action === 'sell'));
+    var reserveActive = Boolean(godzamok.ok && towerPlan && towerPlan.possible &&
+      structurallyExecutable && required > 0);
+    state.comboReserve = {
+      active: reserveActive,
+      ready: ready,
+      reason: ready ? 'grand-combo-funded-and-armed' : reason,
+      requiredPreSaleBank: reserveActive ? required : 0,
+      bank: Math.max(0, finite(game.cookies, 0)),
+      shortfall: reserveActive
+        ? Math.max(0, required - Math.max(0, finite(game.cookies, 0))) : 0,
+      holdBuildings: Boolean(reserveActive && reserveConfig.holdWhenQueueArmed),
+      queueAction: queuePlan.action,
+      queueOffset: queuePlan.targetOffset,
+      towerPlan: clonePlain(towerPlan),
+      salePlan: clonePlain(salePlan),
+      godzamok: clonePlain(godzamok),
+      updatedAt: new Date().toISOString()
+    };
+    syncBaseComboReserve(reserveActive ? required : 0);
+    if (state.comboReserve.holdBuildings && !state.basePausedForTransaction) {
+      pauseBasePurchasing('grand-combo-queue-armed');
+    }
+    return state.comboReserve;
   }
 
   function recoveryStorageKey(seed) {
@@ -6768,6 +7669,10 @@
     state.comboPhase = 'idle';
     state.comboEndsAt = 0;
     state.comboTrigger = null;
+    state.megaComboPlan = null;
+    state.heldSecondShimmer = null;
+    state.goldenHoldForMegaCombo = false;
+    clearComboReserve();
     state.basePausedForTransaction = false;
     state.lockReason = '';
     recordLog('recovery', 'Detached recovery debt from a different save seed', {
@@ -6994,6 +7899,46 @@
     };
   }
 
+  function rebuildRecoveryBuildingsOnly(game, phase) {
+    if (!state.recovery) return { ok: true, reason: 'nothing-to-rebuild' };
+    if (!runIsMutable(game)) return { ok: false, reason: 'run-not-mutable' };
+    var previousMode = game.buyMode;
+    var remaining = [];
+    try {
+      game.buyMode = 1;
+      (state.recovery.buildings || []).forEach(function (entry) {
+        var building = game.ObjectsById && game.ObjectsById[entry.id];
+        if (!building || typeof building.buy !== 'function') {
+          remaining.push(entry);
+          return;
+        }
+        var needed = Math.max(0, Math.floor(
+          finite(entry.targetAmount, 0) - finite(building.amount, 0)));
+        if (needed > 0) {
+          try { building.buy(needed); } catch (error) { entry.lastError = error.message; }
+        }
+        var stillNeeded = Math.max(0, Math.floor(
+          finite(entry.targetAmount, 0) - finite(building.amount, 0)));
+        entry.sold = stillNeeded;
+        if (stillNeeded > 0) remaining.push(entry);
+      });
+    } finally {
+      game.buyMode = previousMode;
+    }
+    try {
+      game.recalculateGains = 1;
+      if (typeof game.CalculateGains === 'function') game.CalculateGains();
+    } catch (_error) {}
+    state.recovery.phase = remaining.length ? 'recovery' : (phase || 'rebuilt-before-pop');
+    var saved = persistRecovery();
+    return {
+      ok: remaining.length === 0 && saved,
+      reason: remaining.length ? 'recovery-pending' :
+        (saved ? 'buildings-rebuilt-journal-retained' : 'rebuilt-journal-unavailable'),
+      remaining: clonePlain(remaining)
+    };
+  }
+
   function recoverSoldBuildings(game, immediate) {
     if (!state.recovery) return { ok: true, reason: 'nothing-to-recover' };
     if (!runIsMutable(game)) return { ok: false, reason: 'run-not-mutable' };
@@ -7038,10 +7983,21 @@
       var completedSeed = state.recovery.seed;
       state.recovery = null;
       state.pantheonTransaction = null;
+      state.megaComboPlan = null;
+      neutralizeHeldSecondShimmer();
+      state.heldSecondShimmer = null;
+      state.goldenHoldForMegaCombo = false;
       state.comboPhase = 'idle';
       state.comboEndsAt = 0;
       state.comboTrigger = null;
       clearPersistedRecovery(completedSeed);
+      clearComboReserve();
+      if (completed && completed.kind === 'mega-combo') {
+        state.lastMegaComboResult = deepMerge({}, state.lastMegaComboResult || {}, {
+          recovered: true,
+          recoveryCompletedAt: new Date().toISOString()
+        });
+      }
       resumeBasePurchasing();
       recordLog('recovery', 'Godzamok buildings and Pantheon restored', completed);
       return { ok: true, reason: 'recovery-complete', recovered: completed };
@@ -7053,6 +8009,125 @@
       reason: journalSaved ? 'recovery-pending' : 'recovery-pending-journal-unavailable',
       remaining: clonePlain(remaining),
       pantheon: pantheon
+    };
+  }
+
+  function predictionsMatchForExecution(planned, fresh) {
+    if (!planned || !fresh) return false;
+    return String(planned.seedKey || '') === String(fresh.seedKey || '') &&
+      normalize(planned.effect) === normalize(fresh.effect) &&
+      Boolean(planned.backfire) === Boolean(fresh.backfire);
+  }
+
+  function castFtHoFSpawnOnly(game, plannedPrediction) {
+    var context = getWizardContext(game);
+    var fresh = refreshPrediction(true);
+    if (!context.minigame || !context.spell) return { ok: false, reason: 'grimoire-not-ready' };
+    if (!runIsMutable(game)) return { ok: false, reason: 'run-became-non-mutable-before-cast' };
+    if (!state.runtimeAlgorithmCheck || !state.runtimeAlgorithmCheck.verified) {
+      return { ok: false, reason: 'prediction-source-not-verified', details: state.runtimeAlgorithmCheck };
+    }
+    if (!fresh || plannedPrediction && !predictionsMatchForExecution(plannedPrediction, fresh)) {
+      return { ok: false, reason: 'prediction-changed-before-cast', details: {
+        planned: clonePlain(plannedPrediction), fresh: clonePlain(fresh)
+      } };
+    }
+    var liveCost = finite(context.minigame.getSpellCost(context.spell), Infinity);
+    if (finite(context.minigame.magic, 0) < liveCost) {
+      return { ok: false, reason: 'insufficient-magic', details: {
+        magic: finite(context.minigame.magic, 0), cost: liveCost
+      } };
+    }
+    if (state.config.fthof.requireNoShimmersBeforeCast && countGoldenShimmers(game) > 0) {
+      return { ok: false, reason: 'golden-shimmer-still-on-screen' };
+    }
+    if (state.config.fthof.openGrimoire && context.tower &&
+      typeof context.tower.switchMinigame === 'function') context.tower.switchMinigame(1);
+
+    var beforeSpellCount = finite(context.minigame.spellsCastTotal, -1);
+    var beforeBuffKeys = Object.keys(game.buffs || {});
+    var beforeIds = {};
+    (game.shimmers || []).forEach(function (shimmer, index) {
+      beforeIds[shimmerId(shimmer, index)] = true;
+    });
+    var castReturn;
+    var castError = null;
+    try { castReturn = context.minigame.castSpell(context.spell); }
+    catch (error) { castError = error; }
+    var newShimmer = null;
+    (game.shimmers || []).some(function (shimmer, index) {
+      if (!beforeIds[shimmerId(shimmer, index)] && normalize(shimmer.type) === 'golden') {
+        newShimmer = shimmer;
+        return true;
+      }
+      return false;
+    });
+    var afterSpellCount = finite(context.minigame.spellsCastTotal, -1);
+    var committed = afterSpellCount === beforeSpellCount + 1 || Boolean(newShimmer);
+    var castRecord = {
+      ok: false,
+      prediction: fresh,
+      shimmer: newShimmer,
+      shimmerId: newShimmer ? shimmerId(newShimmer,
+        (game.shimmers || []).indexOf(newShimmer)) : null,
+      beforeBuffKeys: beforeBuffKeys,
+      beforeSpellCount: beforeSpellCount,
+      afterSpellCount: afterSpellCount,
+      magicCost: liveCost,
+      committed: committed
+    };
+    if (castError) {
+      castRecord.reason = committed ? 'fthof-cast-exception-after-commit' : 'fthof-cast-exception';
+      castRecord.details = { message: castError.message };
+      return castRecord;
+    }
+    if (castReturn === false && !committed) {
+      return { ok: false, reason: 'game-rejected-fthof-cast' };
+    }
+    if (!newShimmer) {
+      castRecord.reason = 'spawned-fthof-shimmer-not-found';
+      castRecord.details = { beforeSpellCount: beforeSpellCount, afterSpellCount: afterSpellCount };
+      return castRecord;
+    }
+    if (afterSpellCount !== beforeSpellCount + 1) {
+      castRecord.reason = 'spell-count-did-not-advance';
+      castRecord.details = { before: beforeSpellCount, after: afterSpellCount };
+      return castRecord;
+    }
+    if (!forceMatchesPrediction(newShimmer.force, fresh)) {
+      castRecord.reason = 'spawned-shimmer-force-mismatch';
+      castRecord.details = { expected: fresh.effect, actual: newShimmer.force };
+      return castRecord;
+    }
+    castRecord.ok = true;
+    castRecord.reason = 'fthof-shimmer-spawned';
+    return castRecord;
+  }
+
+  function popSpawnedFtHoF(game, castRecord) {
+    if (!castRecord || !castRecord.ok || !castRecord.shimmer) {
+      return { ok: false, reason: 'missing-held-fthof-shimmer' };
+    }
+    var shimmer = castRecord.shimmer;
+    if (finite(shimmer.life, 1) <= 0 || typeof shimmer.pop !== 'function') {
+      return { ok: false, reason: 'held-fthof-shimmer-expired' };
+    }
+    if (!forceMatchesPrediction(shimmer.force, castRecord.prediction)) {
+      return { ok: false, reason: 'held-shimmer-force-changed' };
+    }
+    shimmer.pop();
+    if (!verifyPredictedBuff(game, castRecord.prediction, castRecord.beforeBuffKeys || [])) {
+      return { ok: false, reason: 'predicted-buff-not-observed',
+        prediction: clonePlain(castRecord.prediction) };
+    }
+    var addedBuffKeys = Object.keys(game.buffs || {}).filter(function (key) {
+      return (castRecord.beforeBuffKeys || []).indexOf(key) === -1;
+    });
+    return {
+      ok: true,
+      reason: 'fthof-shimmer-popped-and-verified',
+      prediction: clonePlain(castRecord.prediction),
+      addedBuffKeys: addedBuffKeys
     };
   }
 
@@ -7202,6 +8277,578 @@
     return castPredictedFtHoF(game, prediction, trigger, false);
   }
 
+  function getGrandComboTrigger(game, prediction) {
+    if (!prediction || prediction.comboEligible !== true) return null;
+    return Core.findComplementaryBuff(
+      comboTriggerBuffs(game),
+      prediction,
+      Math.max(0, finite(state.config.fthof.minimumBuffSeconds, 3))
+    );
+  }
+
+  function megaComboBuffRemaining(game, plan) {
+    if (!plan || !Array.isArray(plan.longBuffKeys) || !plan.longBuffKeys.length) return 0;
+    var fps = Math.max(1, finite(game && game.fps, 30));
+    var remaining = plan.longBuffKeys.map(function (key) {
+      var buff = game.buffs && game.buffs[key];
+      return buff ? finite(buff.time, 0) / fps : 0;
+    });
+    return remaining.length ? Math.min.apply(Math, remaining) : 0;
+  }
+
+  function clearMegaCombo(reason, details) {
+    var prior = state.megaComboPlan;
+    neutralizeHeldSecondShimmer();
+    state.megaComboPlan = null;
+    state.heldSecondShimmer = null;
+    state.goldenHoldForMegaCombo = false;
+    state.comboPhase = 'idle';
+    state.comboEndsAt = 0;
+    state.comboTrigger = null;
+    state.comboBlockUntil = nowMs() + 5000;
+    state.lastPredictionAt = 0;
+    clearComboReserve();
+    state.lastMegaComboResult = {
+      ok: false,
+      reason: reason || 'mega-combo-cleared',
+      details: clonePlain(details || null),
+      plan: clonePlain(prior)
+    };
+    if (!state.recovery) resumeBasePurchasing();
+    recordLog('combo', 'Mega combo stopped: ' + state.lastMegaComboResult.reason,
+      state.lastMegaComboResult.details);
+    return clonePlain(state.lastMegaComboResult);
+  }
+
+  function maybeStartMegaCombo(game) {
+    var config = dualCastConfig();
+    var queuePlan = state.queuePlan;
+    if (!state.config.fthof.enabled || !state.config.fthof.autoCast ||
+      !state.config.godzamok.enabled || !config.enabled || state.criticalLock ||
+      state.recovery || state.megaComboPlan ||
+      state.comboPhase !== 'idle' || !runIsMutable(game)) return null;
+    if (nowMs() < state.comboBlockUntil) return null;
+    if (!queuePlan || queuePlan.action !== 'hold' || !queuePlan.first || !queuePlan.second) return null;
+    if (!state.comboReserve || !state.comboReserve.ready) return null;
+    if (!state.runtimeAlgorithmCheck || !state.runtimeAlgorithmCheck.verified) return null;
+    var trigger = getGrandComboTrigger(game, queuePlan.first);
+    if (!trigger) return null;
+    var context = getWizardContext(game);
+    var liveFirstCost = Infinity;
+    try { liveFirstCost = finite(context.minigame.getSpellCost(context.spell), Infinity); }
+    catch (_costError) { liveFirstCost = Infinity; }
+    if (!context.minigame || !context.spell || finite(context.minigame.magic, 0) < liveFirstCost) {
+      return null;
+    }
+    var firstFeasibility = Core.planWizardTowerDualCast({
+      wizardTowerCount: Math.max(0, Math.floor(finite(context.tower && context.tower.amount, 0))),
+      wizardTowerLevel: Math.max(1, Math.floor(finite(context.tower && context.tower.level, 1))),
+      currentMagic: Math.max(0, finite(context.minigame.magic, 0)),
+      firstCastCost: Math.max(0, liveFirstCost),
+      supremeIntellectAuraMult: typeof game.auraMult === 'function'
+        ? Math.max(0, finite(game.auraMult('Supreme Intellect'), 0)) : 0
+    }, {
+      minKeep: Math.max(1, Math.floor(finite(config.minWizardTowers, 1))),
+      maxSellQuantity: Math.max(0, Math.floor(finite(config.maxWizardTowersSold, 1000)))
+    });
+    if (!firstFeasibility || !firstFeasibility.possible) {
+      state.comboReserve.ready = false;
+      state.comboReserve.reason = 'waiting-for-dual-cast-magic';
+      state.comboReserve.liveTowerPlan = clonePlain(firstFeasibility);
+      return null;
+    }
+    var frozenEmergency = state.comboReserve.salePlan
+      ? Math.max(0, finite(state.comboReserve.salePlan.emergencyReserve, 0)) : 0;
+    var firstFeasibilitySales = createGrandComboSalePlan(game, firstFeasibility,
+      state.comboReserve.godzamok && state.comboReserve.godzamok.level, frozenEmergency);
+    var firstSaleReady = Boolean(firstFeasibilitySales &&
+      firstFeasibilitySales.action === 'sell' && firstFeasibilitySales.funded &&
+      combinedSaleTargetSatisfied(firstFeasibilitySales) && firstFeasibilitySales.sales.length &&
+      finite(firstFeasibilitySales.estimatedClickMultiplier, 1) >= Math.max(1,
+        finite(state.config.godzamok.minimumPostSaleClickGainRatio, 1.25)));
+    state.comboReserve.towerPlan = clonePlain(firstFeasibility);
+    state.comboReserve.salePlan = clonePlain(firstFeasibilitySales);
+    state.comboReserve.requiredPreSaleBank = firstFeasibilitySales
+      ? Math.max(0, finite(firstFeasibilitySales.requiredPreSaleBank, 0)) : 0;
+    state.comboReserve.bank = Math.max(0, finite(game.cookies, 0));
+    state.comboReserve.shortfall = Math.max(0,
+      state.comboReserve.requiredPreSaleBank - state.comboReserve.bank);
+    state.comboReserve.ready = firstSaleReady;
+    state.comboReserve.reason = firstSaleReady ? 'grand-combo-funded-and-cast-feasible' :
+      (firstFeasibilitySales && firstFeasibilitySales.reason || 'first-cast-dual-cast-not-funded');
+    syncBaseComboReserve(state.comboReserve.requiredPreSaleBank);
+    if (!firstSaleReady) return null;
+
+    try {
+      return withCriticalLock('mega-combo-first-cast', function () {
+        pauseBasePurchasing('mega-combo-first-cast');
+        var firstCast = castFtHoFSpawnOnly(game, queuePlan.first);
+        if (!firstCast.ok) {
+          if (firstCast.shimmer) state.heldSecondShimmer = firstCast;
+          return clearMegaCombo(firstCast.reason, firstCast);
+        }
+        var firstPop = popSpawnedFtHoF(game, firstCast);
+        if (!firstPop.ok) {
+          state.heldSecondShimmer = firstCast;
+          return clearMegaCombo(firstPop.reason, firstPop);
+        }
+        state.lastPredictionAt = 0;
+        var secondFresh = refreshPrediction(true);
+        if (!predictionsMatchForExecution(queuePlan.second, secondFresh)) {
+          return clearMegaCombo('second-prediction-changed-after-first-cast', {
+            planned: queuePlan.second, fresh: secondFresh
+          });
+        }
+        var longBuffKeys = [trigger.key].concat(firstPop.addedBuffKeys || []).filter(function (key, index, values) {
+          return key && values.indexOf(key) === index;
+        });
+        state.megaComboPlan = {
+          id: 'mega-' + nowMs() + '-' + firstCast.beforeSpellCount,
+          phase: 'waiting-tail',
+          seed: String(game.seed),
+          startedAt: nowMs(),
+          first: clonePlain(firstCast.prediction),
+          second: clonePlain(secondFresh),
+          expectedSecondSpellCount: firstCast.afterSpellCount,
+          trigger: clonePlain(trigger),
+          longBuffKeys: longBuffKeys,
+          tailLeadSeconds: Math.max(1, finite(config.tailLeadSeconds, 11.5)),
+          reserve: clonePlain(state.comboReserve)
+        };
+        state.comboPhase = 'dualcast-waiting-tail';
+        state.comboTrigger = {
+          activeBuff: trigger.name,
+          activeBuffType: trigger.typeName,
+          predicted: firstCast.prediction.name + ' → ' + secondFresh.name,
+          seedKey: firstCast.prediction.seedKey
+        };
+        state.goldenHoldForMegaCombo = true;
+        state.lastMegaComboResult = {
+          ok: true,
+          reason: 'mega-combo-first-cast-verified',
+          plan: clonePlain(state.megaComboPlan)
+        };
+        recordLog('combo', 'Mega combo armed; waiting for the long-buff tail', state.megaComboPlan);
+        return clonePlain(state.lastMegaComboResult);
+      });
+    } catch (error) {
+      return clearMegaCombo('mega-combo-first-cast-exception', { message: error.message });
+    }
+  }
+
+  function maybeRunMegaComboTail(game) {
+    var plan = state.megaComboPlan;
+    if (!plan || state.comboPhase !== 'dualcast-waiting-tail' || state.recovery) return null;
+    if (!state.config.fthof.enabled || !state.config.fthof.autoCast ||
+      !dualCastConfig().enabled || !state.config.godzamok.enabled) {
+      return clearMegaCombo('mega-combo-disabled-while-waiting');
+    }
+    if (String(plan.seed) !== String(game.seed)) return clearMegaCombo('mega-combo-save-seed-changed');
+    var remaining = megaComboBuffRemaining(game, plan);
+    plan.longBuffRemainingSeconds = remaining;
+    var minimum = Math.max(1, finite(dualCastConfig().minimumOverlapSeconds, 4));
+    if (remaining < minimum) return clearMegaCombo('mega-combo-long-buff-ended', { remaining: remaining });
+    if (remaining > Math.max(minimum, finite(plan.tailLeadSeconds, 11.5))) return null;
+    return executeMegaComboTail(game, plan);
+  }
+
+  function neutralizeHeldSecondShimmer() {
+    var record = state.heldSecondShimmer;
+    var shimmer = record && record.shimmer;
+    if (!shimmer) return;
+    try {
+      if (typeof shimmer.die === 'function') shimmer.die();
+      else shimmer.life = 0;
+    } catch (_error) {
+      try { shimmer.life = 0; } catch (_ignored) {}
+    }
+  }
+
+  function failMegaCombo(game, reason, details) {
+    neutralizeHeldSecondShimmer();
+    var rollback = null;
+    if (state.recovery && runIsMutable(game)) {
+      try { rollback = recoverSoldBuildings(game, true); }
+      catch (error) {
+        rollback = { ok: false, reason: 'mega-combo-rollback-exception', error: error.message };
+      }
+    }
+    state.megaComboPlan = null;
+    state.heldSecondShimmer = null;
+    state.goldenHoldForMegaCombo = false;
+    state.comboEndsAt = 0;
+    state.comboTrigger = null;
+    state.comboBlockUntil = nowMs() + 5000;
+    clearComboReserve();
+    if (state.recovery) {
+      state.comboPhase = 'recovery';
+      pauseBasePurchasing('mega-combo-recovery-pending');
+    } else {
+      state.comboPhase = 'idle';
+      resumeBasePurchasing();
+    }
+    state.lastMegaComboResult = {
+      ok: false,
+      reason: reason || 'mega-combo-failed',
+      details: clonePlain(details || null),
+      rollback: clonePlain(rollback)
+    };
+    recordLog('combo', 'Mega combo failed safely: ' + state.lastMegaComboResult.reason,
+      state.lastMegaComboResult);
+    return clonePlain(state.lastMegaComboResult);
+  }
+
+  function exactLiveBuybackCost(game, recovery) {
+    var total = 0;
+    var rows = [];
+    (recovery && recovery.buildings || []).forEach(function (entry) {
+      var building = game.ObjectsById && game.ObjectsById[entry.id];
+      var needed = Math.max(0, Math.floor(
+        finite(entry.targetAmount, 0) - finite(building && building.amount, 0)));
+      var cost = Infinity;
+      if (building && typeof building.getSumPrice === 'function') {
+        try {
+          cost = Math.max(0, finite(building.getSumPrice(needed), Infinity)) + needed;
+        }
+        catch (_error) { cost = Infinity; }
+      }
+      rows.push({ id: entry.id, name: entry.name, quantity: needed, cost: cost });
+      total += cost;
+    });
+    return { total: total, rows: rows };
+  }
+
+  function executeMegaComboTail(game, armedPlan) {
+    try {
+      return withCriticalLock('mega-combo-tail', function () {
+        pauseBasePurchasing('mega-combo-tail');
+        if (!runIsMutable(game)) return failMegaCombo(game, 'run-not-mutable-at-tail');
+        if (!armedPlan || armedPlan !== state.megaComboPlan ||
+          String(armedPlan.seed) !== String(game.seed)) {
+          return failMegaCombo(game, 'mega-combo-plan-changed-at-tail');
+        }
+        var remaining = megaComboBuffRemaining(game, armedPlan);
+        var minimumOverlap = Math.max(1, finite(dualCastConfig().minimumOverlapSeconds, 4));
+        if (remaining < minimumOverlap) {
+          return failMegaCombo(game, 'mega-combo-long-buff-too-short-at-tail', { remaining: remaining });
+        }
+        if (countGoldenShimmers(game) > 0) {
+          return failMegaCombo(game, 'golden-shimmer-present-at-tail');
+        }
+        var context = getWizardContext(game);
+        if (!context.minigame || !context.spell) {
+          return failMegaCombo(game, 'grimoire-not-ready-at-tail');
+        }
+        if (finite(context.minigame.spellsCastTotal, -1) !==
+          finite(armedPlan.expectedSecondSpellCount, -2)) {
+          return failMegaCombo(game, 'spell-count-changed-before-second-cast');
+        }
+        var freshSecond = refreshPrediction(true);
+        if (!predictionsMatchForExecution(armedPlan.second, freshSecond)) {
+          return failMegaCombo(game, 'second-prediction-changed-at-tail', {
+            planned: armedPlan.second, fresh: freshSecond
+          });
+        }
+        var godzamok = godzamokPreflight(game);
+        if (!godzamok.ok) return failMegaCombo(game, godzamok.reason, godzamok);
+        if (game.hasBuff && game.hasBuff('Devastation')) {
+          return failMegaCombo(game, 'existing-devastation-would-not-refresh');
+        }
+
+        var towerPlan = wizardTowerDualCastPlan(game, false);
+        if (!towerPlan || !towerPlan.possible) {
+          return failMegaCombo(game, towerPlan && towerPlan.reason ||
+            'wizard-tower-dual-cast-unavailable-at-tail', towerPlan);
+        }
+        var frozenEmergency = armedPlan.reserve && armedPlan.reserve.salePlan
+          ? Math.max(0, finite(armedPlan.reserve.salePlan.emergencyReserve, 0)) : 0;
+        var preflightSales = createGrandComboSalePlan(game, towerPlan, godzamok.level,
+          frozenEmergency);
+        var minimumGain = Math.max(1, finite(
+          state.config.godzamok.minimumPostSaleClickGainRatio, 1.25));
+        if (!preflightSales || preflightSales.action !== 'sell' || !preflightSales.funded ||
+          !combinedSaleTargetSatisfied(preflightSales) || !preflightSales.sales.length) {
+          return failMegaCombo(game, preflightSales && preflightSales.reason ||
+            'grand-combo-sales-unavailable-at-tail', preflightSales);
+        }
+        if (finite(preflightSales.estimatedClickMultiplier, 1) < minimumGain) {
+          return failMegaCombo(game, 'grand-combo-click-gain-too-small', preflightSales);
+        }
+        if (finite(game.BuildingsOwned, 0) - finite(preflightSales.totalQuantity, 0) < 10) {
+          return failMegaCombo(game, 'building-special-pool-would-change-after-sales');
+        }
+
+        var pantheonTransaction = preparePantheonTransaction(game);
+        state.recovery = {
+          version: 3,
+          kind: 'mega-combo',
+          seed: String(game.seed),
+          createdAt: new Date().toISOString(),
+          phase: 'prepared',
+          buildingsOwnedBefore: finite(game.BuildingsOwned, 0),
+          bankBefore: Math.max(0, finite(game.cookies, 0)),
+          spellCountBeforeSecond: finite(context.minigame.spellsCastTotal, 0),
+          expectedSecondPrediction: clonePlain(freshSecond),
+          emergencyReserve: frozenEmergency,
+          buildings: preflightSales.sales.map(function (sale) {
+            var building = game.ObjectsById && game.ObjectsById[sale.id];
+            return {
+              id: sale.id,
+              name: building && building.name || sale.name,
+              sold: 0,
+              plannedQuantity: sale.quantity,
+              targetAmount: Math.max(0, finite(building && building.amount, sale.amountBefore)),
+              expectedGrossBuyback: sale.grossBuyback,
+              expectedRefund: sale.guaranteedRefund,
+              mandatory: Boolean(sale.mandatory)
+            };
+          }),
+          pantheonTransaction: pantheonTransaction,
+          attempts: 0
+        };
+        state.pantheonTransaction = pantheonTransaction;
+        if (!persistRecovery()) {
+          state.recovery = null;
+          state.pantheonTransaction = null;
+          return failMegaCombo(game, 'recovery-journal-unavailable-before-mega-sales');
+        }
+
+        var slot = slotGodzamokTemporarily(game, pantheonTransaction);
+        if (!slot.ok) return failMegaCombo(game, slot.reason, slot);
+        var actualLevel = getGodzamokLevel(game);
+        if (!(actualLevel > 0)) return failMegaCombo(game, 'godzamok-not-active-after-slot');
+
+        towerPlan = wizardTowerDualCastPlan(game, false);
+        var salesPlan = towerPlan && towerPlan.possible
+          ? createGrandComboSalePlan(game, towerPlan, actualLevel, frozenEmergency) : null;
+        if (!towerPlan || !towerPlan.possible || !salesPlan ||
+          salesPlan.action !== 'sell' || !salesPlan.funded ||
+          !combinedSaleTargetSatisfied(salesPlan) ||
+          !salesPlan.sales.length || finite(salesPlan.estimatedClickMultiplier, 1) < minimumGain) {
+          return failMegaCombo(game, salesPlan && salesPlan.reason ||
+            towerPlan && towerPlan.reason || 'grand-combo-replan-failed-after-slot', {
+            towerPlan: towerPlan, salePlan: salesPlan
+          });
+        }
+        if (finite(game.BuildingsOwned, 0) - finite(salesPlan.totalQuantity, 0) < 10) {
+          return failMegaCombo(game, 'building-special-pool-would-change-after-replan');
+        }
+
+        state.recovery.buildings = salesPlan.sales.map(function (sale) {
+          var building = game.ObjectsById && game.ObjectsById[sale.id];
+          return {
+            id: sale.id,
+            name: building && building.name || sale.name,
+            sold: 0,
+            plannedQuantity: sale.quantity,
+            targetAmount: Math.max(0, finite(building && building.amount, sale.amountBefore)),
+            expectedGrossBuyback: sale.grossBuyback,
+            expectedRefund: sale.guaranteedRefund,
+            mandatory: Boolean(sale.mandatory)
+          };
+        });
+        state.recovery.phase = 'ready-to-sell';
+        if (!persistRecovery()) {
+          return failMegaCombo(game, 'recovery-journal-update-failed-before-mega-sales');
+        }
+
+        var saleFailure = null;
+        for (var saleIndex = 0; saleIndex < salesPlan.sales.length; saleIndex++) {
+          var sale = salesPlan.sales[saleIndex];
+          var building = game.ObjectsById && game.ObjectsById[sale.id];
+          var entry = state.recovery.buildings[saleIndex];
+          if (!building || typeof building.sell !== 'function') {
+            saleFailure = { reason: 'mega-sale-building-unavailable', sale: sale };
+            break;
+          }
+          state.recovery.phase = 'selling';
+          state.recovery.currentSaleId = sale.id;
+          if (!persistRecovery()) {
+            saleFailure = { reason: 'recovery-journal-unavailable-before-mega-sale', sale: sale };
+            break;
+          }
+          var beforeAmount = Math.max(0, Math.floor(finite(building.amount, 0)));
+          try { building.sell(sale.quantity); }
+          catch (error) {
+            saleFailure = { reason: 'mega-building-sale-exception', sale: sale, error: error.message };
+          }
+          var actualSold = Math.max(0, beforeAmount - Math.floor(finite(building.amount, 0)));
+          entry.targetAmount = Math.max(entry.targetAmount, beforeAmount);
+          entry.sold = actualSold;
+          if (actualSold !== sale.quantity && !saleFailure) {
+            saleFailure = {
+              reason: 'mega-building-sale-quantity-mismatch', sale: sale,
+              expected: sale.quantity, actual: actualSold
+            };
+          }
+          if (!persistRecovery() && !saleFailure) {
+            saleFailure = { reason: 'recovery-journal-update-failed-after-mega-sale', sale: sale };
+          }
+          if (saleFailure) break;
+        }
+        delete state.recovery.currentSaleId;
+        if (saleFailure) return failMegaCombo(game, saleFailure.reason, saleFailure);
+
+        state.recovery.phase = 'sold-awaiting-magic-recompute';
+        if (!persistRecovery()) {
+          return failMegaCombo(game, 'recovery-journal-update-failed-after-all-sales');
+        }
+        try {
+          game.recalculateGains = 1;
+          if (typeof game.CalculateGains === 'function') game.CalculateGains();
+          context = getWizardContext(game);
+          if (!context.minigame || typeof context.minigame.computeMagicM !== 'function') {
+            throw new Error('Grimoire computeMagicM unavailable');
+          }
+          context.minigame.computeMagicM();
+        } catch (error) {
+          return failMegaCombo(game, 'post-sale-magic-recompute-failed', { message: error.message });
+        }
+        context = getWizardContext(game);
+        var wizardAfter = context.tower ? Math.floor(finite(context.tower.amount, 0)) : -1;
+        var liveSecondCost = Infinity;
+        try { liveSecondCost = finite(context.minigame.getSpellCost(context.spell), Infinity); }
+        catch (_costError) { liveSecondCost = Infinity; }
+        if (wizardAfter !== finite(towerPlan.targetWizardTowersAfterSell, -2) ||
+          Math.floor(finite(context.minigame.magicM, -1)) !== Math.floor(finite(towerPlan.maxMagicAfter, -2)) ||
+          finite(context.minigame.magic, 0) < liveSecondCost ||
+          finite(context.minigame.spellsCastTotal, -1) !== finite(armedPlan.expectedSecondSpellCount, -2)) {
+          return failMegaCombo(game, 'post-sale-dual-cast-verification-failed', {
+            wizardAfter: wizardAfter,
+            towerPlan: towerPlan,
+            magic: context.minigame.magic,
+            magicM: context.minigame.magicM,
+            liveSecondCost: liveSecondCost
+          });
+        }
+        var exactBuyback = exactLiveBuybackCost(game, state.recovery);
+        if (!Number.isFinite(exactBuyback.total) ||
+          Math.max(0, finite(game.cookies, 0)) < exactBuyback.total + frozenEmergency) {
+          return failMegaCombo(game, 'exact-live-buyback-bank-insufficient', {
+            bank: game.cookies, buyback: exactBuyback, emergencyReserve: frozenEmergency
+          });
+        }
+        freshSecond = refreshPrediction(true);
+        if (!predictionsMatchForExecution(armedPlan.second, freshSecond)) {
+          return failMegaCombo(game, 'second-prediction-changed-after-sales', {
+            planned: armedPlan.second, fresh: freshSecond
+          });
+        }
+
+        var totalActuallySold = state.recovery.buildings.reduce(function (sum, item) {
+          return sum + Math.max(0, finite(item.sold, 0));
+        }, 0);
+        var devastation = game.hasBuff && game.hasBuff('Devastation');
+        var expectedDevastation = 1 + totalActuallySold * godzamokRateForLevel(actualLevel);
+        var devastationSeconds = devastation
+          ? finite(devastation.time, 0) / Math.max(1, finite(game.fps, 30)) : 0;
+        if (!devastation || Math.abs(finite(devastation.multClick, 1) - expectedDevastation) > 1e-6 ||
+          devastationSeconds <= minimumOverlap + finite(
+            state.config.godzamok.clickTailSafetySeconds, 0.65)) {
+          return failMegaCombo(game, 'godzamok-devastation-verification-failed', {
+            expectedMultClick: expectedDevastation,
+            actualMultClick: devastation && devastation.multClick,
+            remainingSeconds: devastationSeconds,
+            totalActuallySold: totalActuallySold
+          });
+        }
+
+        var secondCast = castFtHoFSpawnOnly(game, freshSecond);
+        if (!secondCast.ok) {
+          if (secondCast.shimmer) state.heldSecondShimmer = secondCast;
+          return failMegaCombo(game, secondCast.reason, secondCast);
+        }
+        state.heldSecondShimmer = secondCast;
+        state.recovery.phase = 'second-shimmer-held';
+        state.recovery.heldShimmerId = secondCast.shimmerId;
+        state.recovery.secondCastSpellCount = secondCast.afterSpellCount;
+        if (!persistRecovery()) {
+          return failMegaCombo(game, 'recovery-journal-update-failed-with-held-shimmer');
+        }
+
+        var rebuilt = rebuildRecoveryBuildingsOnly(game, 'rebuilt-before-pop');
+        if (!rebuilt.ok) {
+          return failMegaCombo(game, rebuilt.reason, rebuilt);
+        }
+        var held = state.heldSecondShimmer;
+        remaining = megaComboBuffRemaining(game, armedPlan);
+        if (!held || !held.shimmer || finite(held.shimmer.life, 0) <= 0 ||
+          !forceMatchesPrediction(held.shimmer.force, held.prediction) ||
+          remaining < minimumOverlap) {
+          return failMegaCombo(game, 'held-second-shimmer-or-long-buff-invalid-before-pop', {
+            longBuffRemainingSeconds: remaining
+          });
+        }
+        var secondPop = popSpawnedFtHoF(game, held);
+        if (!secondPop.ok) return failMegaCombo(game, secondPop.reason, secondPop);
+
+        var clickBuffs = captureBuffs(game);
+        var clickWindows = Object.keys(clickBuffs.buffs).map(function (key) {
+          return clickBuffs.buffs[key];
+        }).filter(function (buff) {
+          var typeName = normalize(buff.type && buff.type.name);
+          return (typeName === 'click frenzy' || typeName === 'dragonflight') &&
+            finite(buff.multClick, 1) > 1;
+        });
+        var clickSeconds = clickWindows.length ? Math.min.apply(Math,
+          clickWindows.map(function (buff) { return buff.remainingSeconds; })) : 0;
+        devastation = game.hasBuff && game.hasBuff('Devastation');
+        devastationSeconds = devastation
+          ? finite(devastation.time, 0) / Math.max(1, finite(game.fps, 30)) : 0;
+        remaining = megaComboBuffRemaining(game, armedPlan);
+        var burstSeconds = Math.min(remaining, clickSeconds, devastationSeconds) -
+          Math.max(0, finite(state.config.godzamok.clickTailSafetySeconds, 0.65));
+        if (burstSeconds < minimumOverlap) {
+          return failMegaCombo(game, 'verified-mega-click-window-too-short', {
+            longBuffSeconds: remaining,
+            clickSeconds: clickSeconds,
+            devastationSeconds: devastationSeconds
+          });
+        }
+
+        state.recovery.phase = 'burst';
+        state.recovery.burstStartedAt = new Date().toISOString();
+        state.recovery.totalSold = totalActuallySold;
+        if (!persistRecovery()) {
+          return failMegaCombo(game, 'recovery-journal-update-failed-before-mega-burst');
+        }
+        armedPlan.phase = 'burst';
+        armedPlan.towerPlan = clonePlain(towerPlan);
+        armedPlan.salePlan = clonePlain(salesPlan);
+        state.comboPhase = 'godzamok-clicking';
+        state.comboStartedAt = nowMs();
+        state.comboEndsAt = nowMs() + burstSeconds * 1000;
+        state.comboTrigger = {
+          activeBuff: armedPlan.trigger && armedPlan.trigger.name,
+          predicted: armedPlan.first.name + ' → ' + freshSecond.name,
+          sold: totalActuallySold,
+          clickMultiplier: expectedDevastation,
+          wizardTowersSold: towerPlan.wizardTowersToSell
+        };
+        state.heldSecondShimmer = null;
+        state.goldenHoldForMegaCombo = false;
+        state.lastPredictionAt = 0;
+        clearComboReserve();
+        state.lastMegaComboResult = {
+          ok: true,
+          reason: 'mega-combo-click-burst-active',
+          burstSeconds: burstSeconds,
+          trigger: clonePlain(state.comboTrigger),
+          towerPlan: clonePlain(towerPlan),
+          salePlan: clonePlain(salesPlan),
+          secondPop: clonePlain(secondPop)
+        };
+        recordLog('combo', 'Grand dual-cast Godzamok click burst verified',
+          state.lastMegaComboResult);
+        return clonePlain(state.lastMegaComboResult);
+      });
+    } catch (error) {
+      return failMegaCombo(game, 'mega-combo-tail-exception', {
+        message: error && error.message ? error.message : String(error)
+      });
+    }
+  }
+
   function chooseFtHoFAdvanceSpell(context) {
     if (!context || !context.minigame || typeof context.minigame.getSpellCost !== 'function') {
       return null;
@@ -7222,20 +8869,109 @@
     return candidates[0] || null;
   }
 
+  function computeFtHoFAdvanceMagicGate(game, context, choice, queuePlan) {
+    if (!context || !context.minigame || !choice) return null;
+    var currentMagic = Math.max(0, finite(context.minigame.magic, 0));
+    var maxMagic = Math.max(0, finite(context.minigame.magicM, 0));
+    var minRatio = clamp(state.config.fthof.advanceMinMagicRatio, 0, 1);
+    var postCastRatio = clamp(state.config.fthof.advancePostCastMagicRatio, 0, 1);
+    var remainingBurns = queuePlan && queuePlan.action === 'advance'
+      ? Math.max(1, Math.floor(finite(queuePlan.targetOffset, 1))) : 1;
+
+    // Under the official sqrt(magic / maxMagic) regeneration curve, keeping
+    // repeated burns in the high-magic band is faster than casting at cost.
+    var throughputTarget = choice.cost * remainingBurns * remainingBurns /
+      Math.max(1, 2 * remainingBurns - 1);
+    var requestedThreshold = Math.max(
+      choice.cost,
+      maxMagic * minRatio,
+      choice.cost + maxMagic * postCastRatio,
+      throughputTarget
+    );
+
+    var firstFtHoFCost = null;
+    var minimumSecondCost = null;
+    if (queuePlan && queuePlan.action === 'advance' && context.spell) {
+      try {
+        firstFtHoFCost = Math.max(0, finite(
+          context.minigame.getSpellCost(context.spell), Infinity));
+      } catch (_error) { firstFtHoFCost = Infinity; }
+      var tower = context.tower;
+      if (tower && Number.isFinite(firstFtHoFCost) && Core.computeWizardTowerMaxMagic &&
+        Core.computeFtHoFCost) {
+        var towerAmount = Math.max(1, Math.floor(finite(tower.amount, 1)));
+        var minKeep = Math.max(1, Math.floor(finite(dualCastConfig().minWizardTowers, 1)));
+        var maxSell = Math.max(0, Math.floor(finite(
+          dualCastConfig().maxWizardTowersSold, towerAmount)));
+        var minimumTowerCount = Math.max(minKeep, towerAmount - maxSell);
+        var minimumMaxMagic = Core.computeWizardTowerMaxMagic({
+          wizardTowerCount: minimumTowerCount,
+          wizardTowerLevel: Math.max(1, Math.floor(finite(tower.level, 1)))
+        });
+        minimumSecondCost = Core.computeFtHoFCost({
+          maxMagic: minimumMaxMagic,
+          supremeIntellectAuraMult: typeof game.auraMult === 'function'
+            ? Math.max(0, finite(game.auraMult('Supreme Intellect'), 0)) : 0
+        });
+        requestedThreshold = Math.max(requestedThreshold,
+          choice.cost + firstFtHoFCost + minimumSecondCost);
+      }
+    }
+
+    var threshold = Math.min(maxMagic, requestedThreshold);
+    return {
+      strategy: 'high-magic-reserve',
+      currentMagic: currentMagic,
+      maxMagic: maxMagic,
+      spellKey: choice.key,
+      spellName: choice.spell && choice.spell.name || choice.key,
+      spellCost: choice.cost,
+      threshold: threshold,
+      requestedThreshold: requestedThreshold,
+      postCastMagic: Math.max(0, currentMagic - choice.cost),
+      targetPostCastMagic: Math.max(0, threshold - choice.cost),
+      minimumMagicRatio: minRatio,
+      postCastMagicRatio: postCastRatio,
+      remainingBurns: remainingBurns,
+      throughputTarget: throughputTarget,
+      firstFtHoFCost: firstFtHoFCost,
+      minimumSecondCost: minimumSecondCost,
+      ready: currentMagic + 1e-9 >= threshold
+    };
+  }
+
   function maybeAdvanceFtHoFQueue(game) {
     if (!state.config.fthof.enabled || !state.config.fthof.autoCast ||
       !state.config.fthof.autoAdvance || state.criticalLock || state.recovery ||
-      state.comboPhase !== 'idle' || !runIsMutable(game)) return null;
+      state.comboPhase !== 'idle' || !runIsMutable(game)) {
+      state.advanceMagicGate = null;
+      return null;
+    }
     var now = nowMs();
     if (now < state.comboBlockUntil || now - state.lastFtHoFAdvanceAt <
       Math.max(250, finite(state.config.fthof.advanceCooldownMs, 1000))) return null;
     var planned = refreshPrediction(false);
-    if (!planned || predictionIsPositiveCombo(planned)) return null;
+    var queuePlan = state.queuePlan;
+    var advancingToPair = Boolean(queuePlan && queuePlan.action === 'advance' &&
+      finite(queuePlan.targetOffset, 0) > 0);
+    var holdingPair = Boolean(queuePlan && queuePlan.action === 'hold' &&
+      finite(queuePlan.targetOffset, -1) === 0);
+    if (!planned || holdingPair || (!advancingToPair && predictionIsPositiveCombo(planned))) {
+      state.advanceMagicGate = null;
+      return null;
+    }
     if (!state.runtimeAlgorithmCheck || !state.runtimeAlgorithmCheck.verified) return null;
     if (countGoldenShimmers(game) > 0) return null;
     var initialContext = getWizardContext(game);
     var initialChoice = chooseFtHoFAdvanceSpell(initialContext);
-    if (!initialChoice || finite(initialContext.minigame.magic, 0) < initialChoice.cost) return null;
+    if (!initialChoice) {
+      state.advanceMagicGate = null;
+      return null;
+    }
+    var initialMagicGate = computeFtHoFAdvanceMagicGate(
+      game, initialContext, initialChoice, queuePlan);
+    state.advanceMagicGate = clonePlain(initialMagicGate);
+    if (!initialMagicGate || !initialMagicGate.ready) return null;
 
     state.lastFtHoFAdvanceAt = now;
     try {
@@ -7249,7 +8985,12 @@
             state.lastFtHoFAdvance = result;
             return result;
           };
-          if (!fresh || predictionIsPositiveCombo(fresh)) {
+          var freshQueuePlan = state.queuePlan;
+          var stillAdvancingToPair = Boolean(freshQueuePlan &&
+            freshQueuePlan.action === 'advance' && finite(freshQueuePlan.targetOffset, 0) > 0);
+          var nowHoldingPair = Boolean(freshQueuePlan && freshQueuePlan.action === 'hold' &&
+            finite(freshQueuePlan.targetOffset, -1) === 0);
+          if (!fresh || nowHoldingPair || (!stillAdvancingToPair && predictionIsPositiveCombo(fresh))) {
             return fail('fthof-advance-no-longer-needed', fresh);
           }
           if (planned.cacheKey !== fresh.cacheKey) {
@@ -7262,7 +9003,12 @@
           if (countGoldenShimmers(game) > 0) return fail('golden-shimmer-on-screen');
           var choice = chooseFtHoFAdvanceSpell(context);
           if (!choice) return fail('no-safe-fthof-advance-spell');
-          if (finite(context.minigame.magic, 0) < choice.cost) return fail('insufficient-magic-for-fthof-advance');
+          var magicGate = computeFtHoFAdvanceMagicGate(
+            game, context, choice, freshQueuePlan);
+          state.advanceMagicGate = clonePlain(magicGate);
+          if (!magicGate || !magicGate.ready) {
+            return fail('waiting-for-high-magic-before-fthof-advance', magicGate);
+          }
           if (state.config.fthof.openGrimoire && context.tower &&
             typeof context.tower.switchMinigame === 'function') context.tower.switchMinigame(1);
 
@@ -7286,12 +9032,14 @@
             spellKey: choice.key,
             spellName: choice.spell.name || choice.key,
             magicCost: choice.cost,
+            magicGate: clonePlain(magicGate),
             beforeSpellCount: beforeSpellCount,
             afterSpellCount: afterSpellCount,
             skipped: clonePlain(fresh),
             next: clonePlain(next)
           };
           state.lastFtHoFAdvance = result;
+          state.advanceMagicGate = null;
           recordLog('combo', 'Skipped an unwanted FtHoF outcome with a safe low-cost spell', result);
           return clonePlain(result);
         } finally {
@@ -7325,6 +9073,10 @@
     }
     refreshPrediction(false);
 
+    if (!state.recovery && !state.megaComboPlan && state.comboPhase === 'idle') {
+      updateComboReserve(game);
+    }
+
     if (state.recovery) {
       if (state.comboPhase !== 'godzamok-clicking' || nowMs() >= state.comboEndsAt) {
         withCriticalLock('recovering-buildings', function () {
@@ -7332,6 +9084,12 @@
           return recoverSoldBuildings(game, false);
         });
       }
+      renderPanel(false);
+      return;
+    }
+
+    if (state.comboPhase === 'dualcast-waiting-tail') {
+      maybeRunMegaComboTail(game);
       renderPanel(false);
       return;
     }
@@ -7348,9 +9106,23 @@
     }
 
     if (!state.criticalLock) {
-      var comboResult = maybeStartAutomaticCombo(game);
+      var megaResult = maybeStartMegaCombo(game);
+      if (megaResult || state.comboPhase !== 'idle' || state.recovery) {
+        renderPanel(false);
+        return;
+      }
+      var reservedPair = Boolean(state.comboReserve && state.comboReserve.active &&
+        state.config.fthof.autoCast && dualCastConfig().enabled &&
+        state.config.godzamok.enabled && state.queuePlan && state.queuePlan.first &&
+        state.queuePlan.second && (state.queuePlan.action === 'hold' ||
+          state.queuePlan.action === 'advance'));
+      var comboResult = reservedPair ? null : maybeStartAutomaticCombo(game);
       if (!comboResult && !state.criticalLock && !state.recovery && state.comboPhase === 'idle') {
-        maybeAdvanceFtHoFQueue(game);
+        var advanceResult = maybeAdvanceFtHoFQueue(game);
+        if (advanceResult) {
+          refreshPrediction(true);
+          updateComboReserve(game);
+        }
       }
       if (!state.criticalLock && !state.recovery && state.comboPhase === 'idle') runFastPurchaseTick(game);
     }
@@ -7370,6 +9142,15 @@
       if (state.recovery) {
         state.comboPhase = 'recovery';
         try { pauseBasePurchasing('control-error-recovery'); } catch (_pauseError) {}
+      } else if (state.megaComboPlan) {
+        try { failMegaCombo(root.Game, 'control-tick-error-during-mega-combo', {
+          message: error && error.message ? error.message : String(error)
+        }); } catch (_megaError) {
+          state.megaComboPlan = null;
+          state.heldSecondShimmer = null;
+          state.goldenHoldForMegaCombo = false;
+          state.comboPhase = 'idle';
+        }
       } else {
         state.comboPhase = 'idle';
         state.comboEndsAt = 0;
@@ -7493,6 +9274,12 @@
       if (action === 'predict') refreshPrediction(true);
       if (action === 'cast') castManualFtHoF();
       if (action === 'combo-toggle') state.config.fthof.autoCast = !state.config.fthof.autoCast;
+      if (action === 'dualcast-toggle') {
+        state.config.fthof.dualCast.enabled = !state.config.fthof.dualCast.enabled;
+        if (!state.config.fthof.dualCast.enabled && !state.recovery && !state.megaComboPlan) {
+          clearComboReserve();
+        }
+      }
       if (action === 'godzamok-toggle') state.config.godzamok.enabled = !state.config.godzamok.enabled;
       if (action === 'autoslot-toggle') state.config.godzamok.autoSlotTemporarily = !state.config.godzamok.autoSlotTemporarily;
       if (action === 'recover') recoverNow();
@@ -7520,6 +9307,15 @@
     var recoveryCount = state.recovery && state.recovery.buildings
       ? state.recovery.buildings.reduce(function (sum, item) { return sum + finite(item.sold, 0); }, 0) : 0;
     var remaining = state.comboEndsAt > now ? (state.comboEndsAt - now) / 1000 : 0;
+    var queuePlan = state.queuePlan;
+    var queuePlanText = queuePlan && queuePlan.first && queuePlan.second
+      ? (queuePlan.action === 'hold' ? 'ARMED' : 'advance ' + queuePlan.targetOffset) +
+        ' | ' + queuePlan.first.name + ' → ' + queuePlan.second.name
+      : 'waiting';
+    var reserve = state.comboReserve;
+    var towerSale = reserve && reserve.towerPlan
+      ? Math.max(0, finite(reserve.towerPlan.wizardTowersToSell, 0)) : 0;
+    var advanceGate = state.advanceMagicGate;
     section.innerHTML = [
       '<div><strong>3.0 Runtime</strong> | ', state.running ? 'On' : 'Off',
       ' | lock: ', escapeHtml(state.lockReason || 'none'), '</div>',
@@ -7539,11 +9335,24 @@
       ' | source ', verified ? 'exact' : 'unsafe',
       ' | advance ', state.config.fthof.autoAdvance ? 'On' : 'Off', '</div>',
       '<div style="font-size:10px;color:#aaa;white-space:normal;">', escapeHtml(queueText || 'No prediction queue'), '</div>',
+      '<div>Dual cast: ', state.config.fthof.dualCast.enabled ? 'On' : 'Off',
+      ' | ', escapeHtml(queuePlanText), '</div>',
+      reserve ? '<div>Reserve: ' + (reserve.ready ? 'READY' : 'building') +
+        ' | bank ' + formatNumber(reserve.bank) + ' / ' +
+        formatNumber(reserve.requiredPreSaleBank) +
+        (reserve.shortfall > 0 ? ' | short ' + formatNumber(reserve.shortfall) : '') +
+        ' | Wizard sell ' + escapeHtml(towerSale) + '</div>' : '',
       state.lastFtHoFAdvance ? '<div style="font-size:10px;color:#aaa;white-space:normal;">Last skip: ' +
         escapeHtml(state.lastFtHoFAdvance.ok
           ? state.lastFtHoFAdvance.spellName + ' ' + state.lastFtHoFAdvance.beforeSpellCount + '\u2192' +
             state.lastFtHoFAdvance.afterSpellCount
           : state.lastFtHoFAdvance.reason) + '</div>' : '',
+      advanceGate ? '<div>Advance magic: ' +
+        (advanceGate.ready ? 'READY' : 'recovering') + ' | ' +
+        formatNumber(advanceGate.currentMagic) + ' / ' + formatNumber(advanceGate.threshold) +
+        ' | keep ' + formatNumber(advanceGate.targetPostCastMagic) +
+        (advanceGate.remainingBurns > 1 ? ' | skips ' + escapeHtml(advanceGate.remainingBurns) : '') +
+        '</div>' : '',
       '<div>Combo: ', escapeHtml(state.comboPhase), remaining > 0 ? ' | ' + remaining.toFixed(1) + 's' : '',
       recoveryCount ? ' | recovery debt ' + recoveryCount : '', '</div>',
       '<div>Fast buys: ', escapeHtml(state.fastPurchaseCount), state.lastFastPurchase
@@ -7552,6 +9361,7 @@
       '<button type="button" data-v3-action="predict">Predict</button>',
       '<button type="button" data-v3-action="cast">Safe cast</button>',
       '<button type="button" data-v3-action="combo-toggle">Auto combo ', state.config.fthof.autoCast ? 'Off' : 'On', '</button>',
+      '<button type="button" data-v3-action="dualcast-toggle">Dual cast ', state.config.fthof.dualCast.enabled ? 'Off' : 'On', '</button>',
       '<button type="button" data-v3-action="godzamok-toggle">Godzamok ', state.config.godzamok.enabled ? 'Off' : 'On', '</button>',
       '<button type="button" data-v3-action="autoslot-toggle">Temp slot ', state.config.godzamok.autoSlotTemporarily ? 'Off' : 'On', '</button>',
       '<button type="button" data-v3-action="recover">Recover</button>',
@@ -7610,6 +9420,16 @@
     var baseOverrides = clonePlain(overrides) || {};
     delete baseOverrides.v3;
     delete baseOverrides.clicker;
+    if (state.baseReserveOverride) {
+      if (Object.prototype.hasOwnProperty.call(baseOverrides, 'reserveCookiesMode')) {
+        state.baseReserveOverride.reserveCookiesMode = baseOverrides.reserveCookiesMode;
+        delete baseOverrides.reserveCookiesMode;
+      }
+      if (Object.prototype.hasOwnProperty.call(baseOverrides, 'customReserveCookies')) {
+        state.baseReserveOverride.customReserveCookies = baseOverrides.customReserveCookies;
+        delete baseOverrides.customReserveCookies;
+      }
+    }
     baseOverrides.autoClicker = deepMerge({}, baseOverrides.autoClicker || {}, { enabledAtStartup: false });
     baseOverrides.goldenCookieClicker = deepMerge({}, baseOverrides.goldenCookieClicker || {}, { enabledAtStartup: false });
     original.configure(baseOverrides);
@@ -7670,6 +9490,16 @@
         recordLog('recovery', 'Runtime stopped with recovery debt still pending', stopRecovery);
       }
     }
+    neutralizeHeldSecondShimmer();
+    state.heldSecondShimmer = null;
+    state.goldenHoldForMegaCombo = false;
+    state.megaComboPlan = null;
+    if (!state.recovery) {
+      state.comboPhase = 'idle';
+      state.comboEndsAt = 0;
+      state.comboTrigger = null;
+    }
+    clearComboReserve();
     state.running = false;
     if (state.controlTimer) root.clearInterval(state.controlTimer);
     if (state.clickTimer) root.clearTimeout(state.clickTimer);
@@ -7689,7 +9519,7 @@
 
   function getAdvancedStatus() {
     return {
-      version: '3.0.0',
+      version: '3.1.0',
       running: state.running,
       criticalLock: state.criticalLock,
       lockReason: state.lockReason,
@@ -7698,11 +9528,20 @@
       prediction: clonePlain(state.prediction),
       predictionQueue: clonePlain(state.predictionQueue),
       runtimeAlgorithmCheck: clonePlain(state.runtimeAlgorithmCheck),
+      queuePlan: clonePlain(state.queuePlan),
+      comboReserve: clonePlain(state.comboReserve),
+      megaComboPlan: clonePlain(state.megaComboPlan),
+      heldSecondShimmer: state.heldSecondShimmer ? {
+        shimmerId: state.heldSecondShimmer.shimmerId,
+        prediction: clonePlain(state.heldSecondShimmer.prediction)
+      } : null,
+      lastMegaComboResult: clonePlain(state.lastMegaComboResult),
       comboPhase: state.comboPhase,
       comboEndsAt: state.comboEndsAt,
       comboTrigger: clonePlain(state.comboTrigger),
       lastComboResult: clonePlain(state.lastComboResult),
       lastFtHoFAdvance: clonePlain(state.lastFtHoFAdvance),
+      advanceMagicGate: clonePlain(state.advanceMagicGate),
       recovery: clonePlain(state.recovery),
       fastPurchaseCount: state.fastPurchaseCount,
       lastFastPurchase: clonePlain(state.lastFastPurchase),
@@ -7741,7 +9580,7 @@
     return original.once.apply(null, arguments);
   }
 
-  Base.version = '3.0.0';
+  Base.version = '3.1.0';
   Base.start = startRuntime;
   Base.stop = stopRuntime;
   Base.once = runBaseOnce;

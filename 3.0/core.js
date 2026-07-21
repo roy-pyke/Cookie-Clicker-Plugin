@@ -18,7 +18,7 @@
   (typeof self !== 'undefined' ? self : this), function () {
   'use strict';
 
-  var CORE_VERSION = '3.0.0';
+  var CORE_VERSION = '3.1.0';
   var COOKIE_CLICKER_VERSION = '2.058';
   var OWN = Object.prototype.hasOwnProperty;
 
@@ -539,6 +539,169 @@
   /* Keep queue discoverable both as an export and on the predictor itself. */
   predictFtHoF.queue = predictFtHoFQueue;
 
+  function computeWizardTowerMaxMagic(input) {
+    input = input || {};
+    var towers = Math.max(1, Math.floor(nonNegative(firstDefined(
+      input.wizardTowerCount, input.towers, input.amount), 1)));
+    var level = Math.max(1, Math.floor(nonNegative(firstDefined(
+      input.wizardTowerLevel, input.level), 1)));
+    return Math.floor(4 + Math.pow(towers, 0.6) +
+      Math.log((towers + (level - 1) * 10) / 15 + 1) * 15);
+  }
+
+  function computeFtHoFCost(input) {
+    input = input || {};
+    var maxMagic = nonNegative(firstDefined(input.maxMagic, input.magicM), NaN);
+    if (!Number.isFinite(maxMagic)) return Infinity;
+    var auraMult = nonNegative(firstDefined(input.supremeIntellectAuraMult,
+      input.auraMult), 0);
+    return Math.floor((10 + maxMagic * 0.6) * (1 - 0.1 * auraMult));
+  }
+
+  /*
+   * Find the smallest Wizard tower sale that makes a second FtHoF affordable.
+   * The planner models Cookie Clicker's post-sale magic clamp; selling below
+   * the current magic amount never creates magic and may destroy some of it.
+   */
+  function planWizardTowerDualCast(input, options) {
+    input = input || {};
+    options = options || {};
+    var currentTowers = Math.max(0, Math.floor(nonNegative(firstDefined(
+      input.wizardTowerCount, input.towers), 0)));
+    var level = Math.max(1, Math.floor(nonNegative(firstDefined(
+      input.wizardTowerLevel, input.level), 1)));
+    var currentMagic = nonNegative(firstDefined(input.currentMagic, input.magic), 0);
+    var firstCastCost = nonNegative(firstDefined(input.firstCastCost,
+      input.initialSpellCost), 0);
+    var explicitAvailable = firstDefined(input.magicAvailableForSecond,
+      input.magicAfterFirstCast);
+    var available = typeof explicitAvailable === 'undefined'
+      ? Math.max(0, currentMagic - firstCastCost)
+      : nonNegative(explicitAvailable, 0);
+    var auraMult = nonNegative(firstDefined(input.supremeIntellectAuraMult,
+      input.auraMult), 0);
+    var minKeep = Math.max(1, Math.floor(nonNegative(firstDefined(
+      options.minKeep, input.minKeep), 1)));
+    var maxSell = Math.max(0, Math.floor(nonNegative(firstDefined(
+      options.maxSellQuantity, options.maxSell, input.maxSellQuantity,
+      input.maxSell), currentTowers)));
+    var maximumSell = Math.min(maxSell, Math.max(0, currentTowers - minKeep));
+    var beforeMaxMagic = computeWizardTowerMaxMagic({
+      wizardTowerCount: Math.max(currentTowers, 1), wizardTowerLevel: level
+    });
+    var beforeCost = computeFtHoFCost({
+      maxMagic: beforeMaxMagic, supremeIntellectAuraMult: auraMult
+    });
+    var base = {
+      possible: false,
+      reason: currentTowers <= minKeep ? 'wizard-tower-min-keep' :
+        'no-target-count-allows-second-cast',
+      currentWizardTowers: currentTowers,
+      wizardTowerLevel: level,
+      currentMagic: currentMagic,
+      firstCastCost: firstCastCost,
+      magicAvailableForSecond: available,
+      maxMagicBefore: beforeMaxMagic,
+      spellCostBefore: beforeCost,
+      targetWizardTowersAfterSell: null,
+      wizardTowersToSell: 0,
+      maxMagicAfter: null,
+      secondCastCostAfterSell: null,
+      magicAfterClamp: null
+    };
+
+    if (available >= beforeCost) {
+      base.possible = true;
+      base.reason = 'second-cast-already-affordable';
+      base.targetWizardTowersAfterSell = currentTowers;
+      base.maxMagicAfter = beforeMaxMagic;
+      base.secondCastCostAfterSell = beforeCost;
+      base.magicAfterClamp = Math.min(available, beforeMaxMagic);
+      return base;
+    }
+
+    for (var sell = 1; sell <= maximumSell; sell++) {
+      var target = currentTowers - sell;
+      var maxMagicAfter = computeWizardTowerMaxMagic({
+        wizardTowerCount: target, wizardTowerLevel: level
+      });
+      var secondCost = computeFtHoFCost({
+        maxMagic: maxMagicAfter, supremeIntellectAuraMult: auraMult
+      });
+      var afterClamp = Math.min(available, maxMagicAfter);
+      if (secondCost <= afterClamp) {
+        base.possible = true;
+        base.reason = 'lower-max-magic-for-second-fthof';
+        base.targetWizardTowersAfterSell = target;
+        base.wizardTowersToSell = sell;
+        base.maxMagicAfter = maxMagicAfter;
+        base.secondCastCostAfterSell = secondCost;
+        base.magicAfterClamp = afterClamp;
+        return base;
+      }
+    }
+    return base;
+  }
+
+  function normalizedPredictionEffect(prediction) {
+    return normalizeName(firstDefined(prediction && prediction.effect,
+      prediction && prediction.name, prediction && prediction.effectKey));
+  }
+
+  function grandComboPairScore(first, second) {
+    var a = normalizedPredictionEffect(first);
+    var b = normalizedPredictionEffect(second);
+    var longA = a === 'frenzy' || a === 'building special' || a === 'blood frenzy' ||
+      a === 'elder frenzy';
+    var longB = b === 'frenzy' || b === 'building special' || b === 'blood frenzy' ||
+      b === 'elder frenzy';
+    var clickA = a === 'click frenzy';
+    var clickB = b === 'click frenzy';
+    if (longA && clickB) return 1000;
+    if (clickA && longB) return 925;
+    if (a === 'building special' && b === 'frenzy') return 760;
+    if (a === 'frenzy' && b === 'building special') return 750;
+    return 0;
+  }
+
+  /* Choose an adjacent two-cast target and report how many cheap casts burn to it. */
+  function planFtHoFGrandComboQueue(queue, options) {
+    queue = Array.isArray(queue) ? queue : [];
+    options = options || {};
+    var maxStartOffset = Math.max(0, Math.floor(nonNegative(firstDefined(
+      options.maxStartOffset, options.maxBurns), Math.max(0, queue.length - 2))));
+    var best = null;
+    for (var i = 0; i + 1 < queue.length && i <= maxStartOffset; i++) {
+      var score = grandComboPairScore(queue[i], queue[i + 1]);
+      if (!(score > 0)) continue;
+      var adjusted = score - i * nonNegative(options.burnPenalty, 8);
+      if (!best || adjusted > best.adjustedScore ||
+        (adjusted === best.adjustedScore && i < best.targetOffset)) {
+        best = {
+          action: i > 0 ? 'advance' : 'hold',
+          reason: 'adjacent-grand-combo-pair',
+          targetOffset: i,
+          burnCount: i,
+          score: score,
+          adjustedScore: adjusted,
+          first: queue[i],
+          second: queue[i + 1]
+        };
+      }
+    }
+    if (best) return best;
+    return {
+      action: 'wait',
+      reason: queue.length < 2 ? 'prediction-queue-too-short' : 'no-grand-combo-pair',
+      targetOffset: null,
+      burnCount: 0,
+      score: 0,
+      adjustedScore: 0,
+      first: null,
+      second: null
+    };
+  }
+
   function predictionBuffType(prediction) {
     if (!prediction) return '';
     var direct = firstDefined(prediction.buffType, prediction.type);
@@ -889,6 +1052,395 @@
     return { known: false, cost: function () { return 0; } };
   }
 
+  function refundValueModel(building, maxQuantity) {
+    var array = firstDefined(building.guaranteedRefunds, building.refunds,
+      building.saleRefunds);
+    if (Array.isArray(array)) {
+      var prefix = [0];
+      for (var i = 0; i < maxQuantity; i++) {
+        prefix.push(prefix[prefix.length - 1] +
+          nonNegative(array[i], i ? array[i - 1] : 0));
+      }
+      return { known: true, value: function (quantity) { return prefix[quantity]; } };
+    }
+    var valueFunction = firstDefined(building.guaranteedRefundForQuantity,
+      building.refundForQuantity, building.saleRefundForQuantity);
+    if (typeof valueFunction === 'function') {
+      return {
+        known: true,
+        value: function (quantity) {
+          return nonNegative(valueFunction(quantity, building), 0);
+        }
+      };
+    }
+    var byQuantity = firstDefined(building.guaranteedRefundByQuantity,
+      building.refundByQuantity, building.saleRefundByQuantity);
+    if (byQuantity && typeof byQuantity === 'object') {
+      return {
+        known: true,
+        value: function (quantity) {
+          var exact = firstDefined(byQuantity[quantity], byQuantity[String(quantity)]);
+          return nonNegative(exact, 0);
+        }
+      };
+    }
+    var perUnit = firstDefined(building.guaranteedRefundPerUnit,
+      building.refundPerUnit, building.saleRefundPerUnit);
+    if (typeof perUnit !== 'undefined') {
+      perUnit = nonNegative(perUnit, 0);
+      return { known: true, value: function (quantity) { return perUnit * quantity; } };
+    }
+    /* Zero is always a safe guaranteed-refund lower bound. */
+    return { known: false, value: function () { return 0; } };
+  }
+
+  function grandComboCandidateList(input) {
+    var direct = firstDefined(input && input.sales, input && input.candidates,
+      input && input.buildings, []);
+    return Array.isArray(direct) ? direct.slice() : [];
+  }
+
+  function mergeMandatoryWizardSale(candidates, input, options) {
+    var spec = firstDefined(options.mandatoryWizardSale, options.wizardTowerSale,
+      input.mandatoryWizardSale, input.wizardTowerSale);
+    if (typeof spec === 'undefined' || spec === null || spec === false) return candidates;
+    if (typeof spec === 'number') spec = { plannedQuantity: spec };
+    if (!spec || typeof spec !== 'object') return candidates;
+
+    var wantedId = firstDefined(spec.id, spec.buildingId, 7);
+    var source = candidates.filter(function (candidate) {
+      return candidate && (candidate.id === wantedId ||
+        normalizeName(candidate.name) === 'wizard tower');
+    })[0];
+    var merged = copyObject(source);
+    Object.keys(spec).forEach(function (key) { merged[key] = spec[key]; });
+    merged.id = firstDefined(merged.id, merged.buildingId, wantedId);
+    merged.name = firstDefined(merged.name, 'Wizard tower');
+    merged.mandatory = true;
+    merged.plannedQuantity = firstDefined(spec.plannedQuantity, spec.quantity,
+      spec.sellQuantity, spec.wizardTowersToSell, spec.amountToSell);
+    if (source) merged.amount = source.amount;
+
+    var replaced = false;
+    var output = candidates.map(function (candidate) {
+      if (!replaced && candidate && (candidate.id === merged.id ||
+        normalizeName(candidate.name) === 'wizard tower')) {
+        replaced = true;
+        return merged;
+      }
+      return candidate;
+    });
+    if (!replaced) output.push(merged);
+    return output;
+  }
+
+  function emptyGrandComboSalesPlan(reason, details) {
+    details = details || {};
+    return {
+      action: 'none',
+      reason: reason || 'no-combo-sales',
+      sales: [],
+      skipped: details.skipped || [],
+      totalQuantity: 0,
+      totalCpsLoss: 0,
+      totalCpsShare: 0,
+      gross: 0,
+      refund: 0,
+      netLoss: 0,
+      requiredBank: nonNegative(details.emergencyReserve, 0),
+      shortfall: Math.max(0, nonNegative(details.emergencyReserve, 0) -
+        nonNegative(details.bank, 0)),
+      grossBuyback: 0,
+      guaranteedRefund: 0,
+      requiredPreSaleBank: nonNegative(details.emergencyReserve, 0),
+      bank: nonNegative(details.bank, 0),
+      funded: false,
+      targetTotalSold: details.targetTotalSold,
+      targetReached: false,
+      recoveryCostBuffer: details.recoveryCostBuffer,
+      emergencyReserve: nonNegative(details.emergencyReserve, 0),
+      confidence: 'conditional',
+      limits: details.limits || {}
+    };
+  }
+
+  /*
+   * Plan a combined dual-cast/Godzamok sale without mutating its candidates.
+   * Mandatory sales (normally Wizard towers) are placed first. Optional
+   * Wizard-tower rows are always excluded so the tower sale cannot be counted
+   * twice. The bank requirement deliberately applies its buffer exactly once:
+   *   max(0, gross buyback * buffer - guaranteed refund) + emergency reserve.
+   */
+  function planGrandComboSales(input, options) {
+    input = input || {};
+    options = options || input.options || {};
+    var candidates = mergeMandatoryWizardSale(grandComboCandidateList(input), input, options);
+    var bank = nonNegative(firstDefined(options.bank, input.bank, input.cookies), 0);
+    var buffer = Math.max(1, nonNegative(firstDefined(options.recoveryCostBuffer,
+      options.buybackBuffer, options.buffer, input.recoveryCostBuffer,
+      input.buybackBuffer), 1.05));
+    var emergencyReserve = nonNegative(firstDefined(options.emergencyReserve,
+      options.emergencyCookies, input.emergencyReserve, input.emergencyCookies), 0);
+    var opportunitySeconds = nonNegative(firstDefined(options.cpsOpportunitySeconds,
+      options.opportunitySeconds, options.saleExposureSeconds,
+      input.cpsOpportunitySeconds, input.opportunitySeconds), 1);
+    var inferredTotalCps = candidates.reduce(function (sum, candidate) {
+      return sum + nonNegative(firstDefined(candidate && candidate.totalCps,
+        candidate && candidate.cpsTotal, candidate && candidate.cps), 0);
+    }, 0);
+    var totalCps = nonNegative(firstDefined(options.totalCps, input.totalCps,
+      input.currentCps, input.cookiesPs, inferredTotalCps), inferredTotalCps);
+    var maxCpsShare = clamp(nonNegative(firstDefined(options.maxCpsShare,
+      options.maxTotalCpsFraction, input.maxCpsShare), 0.05), 0, 1);
+    var maxCpsLoss = totalCps * maxCpsShare;
+    var defaultKeep = Math.max(0, Math.floor(nonNegative(firstDefined(
+      options.minKeep, input.minKeep), 0)));
+    var maxQuantityValue = firstDefined(options.maxSellQuantity, options.maxTotalSold,
+      input.maxSellQuantity, input.maxTotalSold, Infinity);
+    var maxQuantity = maxQuantityValue === Infinity ? Infinity :
+      Math.max(0, Math.floor(finiteNumber(maxQuantityValue, 0)));
+    var targetValue = firstDefined(options.targetTotalSold, options.targetSellQuantity,
+      input.targetTotalSold, input.targetSellQuantity, maxQuantity);
+    var targetTotalSold = targetValue === Infinity ? Infinity :
+      Math.max(0, Math.floor(finiteNumber(targetValue, 0)));
+    if (maxQuantity !== Infinity) targetTotalSold = Math.min(targetTotalSold, maxQuantity);
+    var protectedNames = ['cursor', 'temple', 'wizard tower'];
+    var extraProtected = firstDefined(options.protectedBuildings,
+      input.protectedBuildings, []);
+    if (!Array.isArray(extraProtected)) extraProtected = [extraProtected];
+    protectedNames = protectedNames.concat(extraProtected.map(normalizeName));
+    var protectedSet = {};
+    protectedNames.forEach(function (name) { protectedSet[slugName(name)] = true; });
+    var protectedIds = { 0: true, 6: true, 7: true };
+    var extraIds = firstDefined(options.protectedIds, input.protectedIds, []);
+    if (!Array.isArray(extraIds)) extraIds = [extraIds];
+    extraIds.forEach(function (id) { protectedIds[id] = true; });
+
+    var skipped = [];
+    var mandatory = [];
+    var optional = [];
+    var mandatoryFailure = null;
+    var seen = {};
+    candidates.forEach(function (candidate, index) {
+      if (!candidate) return;
+      var id = firstDefined(candidate.id, candidate.buildingId, index);
+      var name = String(firstDefined(candidate.name, id, 'building-' + index));
+      var identity = String(id) + '|' + slugName(name);
+      if (seen[identity]) {
+        skipped.push({ id: id, name: name, reason: 'duplicate-candidate' });
+        return;
+      }
+      seen[identity] = true;
+      var isMandatory = candidate.mandatory === true;
+      var isWizard = id === 7 || normalizeName(name) === 'wizard tower';
+      if (isWizard && !isMandatory) {
+        skipped.push({ id: id, name: name, reason: 'optional-wizard-tower-excluded' });
+        return;
+      }
+      var amount = Math.max(0, Math.floor(nonNegative(candidate.amount, 0)));
+      var keep = isMandatory
+        ? Math.max(0, Math.floor(nonNegative(firstDefined(candidate.minKeep,
+          options.mandatoryMinKeep, input.mandatoryMinKeep, 1), 1)))
+        : Math.max(defaultKeep, Math.floor(nonNegative(firstDefined(
+          candidate.minKeep, defaultKeep), defaultKeep)));
+      var sellable = Math.max(0, amount - keep);
+      var plannedValue = firstDefined(candidate.plannedQuantity,
+        candidate.quantity, candidate.maxSellQuantity);
+      var plannedQuantity = typeof plannedValue === 'undefined' ? sellable :
+        Math.max(0, Math.floor(nonNegative(plannedValue, 0)));
+      if (isMandatory && plannedQuantity > sellable) {
+        mandatoryFailure = {
+          id: id,
+          name: name,
+          reason: 'mandatory-sale-not-fully-sellable',
+          requestedQuantity: plannedQuantity,
+          sellableQuantity: sellable
+        };
+        skipped.push(mandatoryFailure);
+        return;
+      }
+      var quantityLimit = Math.min(sellable, plannedQuantity);
+      if (!(quantityLimit > 0)) {
+        skipped.push({ id: id, name: name, reason: isMandatory ?
+          'mandatory-sale-not-sellable' : 'nothing-sellable' });
+        return;
+      }
+      if (!isMandatory && (candidate.protected === true ||
+        protectedSet[slugName(name)] || protectedIds[id] === true)) {
+        skipped.push({ id: id, name: name, reason: 'protected' });
+        return;
+      }
+      var totalBuildingCps = nonNegative(firstDefined(candidate.totalCps,
+        candidate.cpsTotal, candidate.cps), 0);
+      var cpsPerUnit = nonNegative(firstDefined(candidate.cpsPerUnit,
+        candidate.unitCps, amount > 0 ? totalBuildingCps / amount : 0), 0);
+      var grossModel = recoveryCostModel(candidate, quantityLimit);
+      if (!grossModel.known) {
+        var unknownCost = { id: id, name: name, reason: 'unknown-buyback-cost' };
+        skipped.push(unknownCost);
+        if (isMandatory) mandatoryFailure = unknownCost;
+        return;
+      }
+      var refundModel = refundValueModel(candidate, quantityLimit);
+      var grossOne = grossModel.cost(1);
+      var grossAtLimit = grossModel.cost(quantityLimit);
+      var refundAtLimit = refundModel.value(quantityLimit);
+      if (!Number.isFinite(grossOne) || !Number.isFinite(grossAtLimit)) {
+        var invalidCost = { id: id, name: name, reason: 'invalid-buyback-cost' };
+        skipped.push(invalidCost);
+        if (isMandatory) mandatoryFailure = invalidCost;
+        return;
+      }
+      var row = {
+        candidate: candidate,
+        id: id,
+        name: name,
+        amount: amount,
+        keep: keep,
+        quantityLimit: quantityLimit,
+        mandatory: isMandatory,
+        cpsPerUnit: cpsPerUnit,
+        grossModel: grossModel,
+        refundModel: refundModel,
+        economicCostPerUnit: (Math.max(0, grossAtLimit - refundAtLimit) +
+          cpsPerUnit * opportunitySeconds * quantityLimit) / quantityLimit
+      };
+      if (isMandatory) mandatory.push(row); else optional.push(row);
+    });
+
+    if (mandatoryFailure) {
+      return emptyGrandComboSalesPlan(mandatoryFailure.reason, {
+        skipped: skipped,
+        bank: bank,
+        emergencyReserve: emergencyReserve,
+        recoveryCostBuffer: buffer,
+        targetTotalSold: targetTotalSold,
+        limits: { maxSellQuantity: maxQuantity, maxCpsShare: maxCpsShare,
+          maxCpsLoss: maxCpsLoss }
+      });
+    }
+
+    mandatory.sort(function (a, b) {
+      var aWizard = a.id === 7 || normalizeName(a.name) === 'wizard tower';
+      var bWizard = b.id === 7 || normalizeName(b.name) === 'wizard tower';
+      return (bWizard ? 1 : 0) - (aWizard ? 1 : 0) ||
+        String(a.id).localeCompare(String(b.id));
+    });
+    optional.sort(function (a, b) {
+      return a.economicCostPerUnit - b.economicCostPerUnit ||
+        a.cpsPerUnit - b.cpsPerUnit || String(a.id).localeCompare(String(b.id));
+    });
+
+    var sales = [];
+    var totalQuantity = 0;
+    var totalCpsLoss = 0;
+    var gross = 0;
+    var refund = 0;
+    var allRefundsKnown = true;
+
+    function appendSale(row, quantity) {
+      quantity = Math.max(0, Math.floor(quantity));
+      if (!(quantity > 0)) return;
+      var saleGross = nonNegative(row.grossModel.cost(quantity), Infinity);
+      var saleRefund = nonNegative(row.refundModel.value(quantity), 0);
+      var saleNetLoss = Math.max(0, saleGross - saleRefund);
+      var cpsLoss = row.cpsPerUnit * quantity;
+      sales.push({
+        id: row.id,
+        name: row.name,
+        quantity: quantity,
+        amountBefore: row.amount,
+        amountAfter: row.amount - quantity,
+        cpsPerUnit: row.cpsPerUnit,
+        cpsLoss: cpsLoss,
+        cpsShare: totalCps > 0 ? cpsLoss / totalCps : 0,
+        grossBuyback: saleGross,
+        guaranteedRefund: saleRefund,
+        netLoss: saleNetLoss,
+        cpsOpportunityCost: cpsLoss * opportunitySeconds,
+        economicCost: saleNetLoss + cpsLoss * opportunitySeconds,
+        mandatory: row.mandatory,
+        refundKnown: row.refundModel.known
+      });
+      totalQuantity += quantity;
+      totalCpsLoss += cpsLoss;
+      gross += saleGross;
+      refund += saleRefund;
+      if (!row.refundModel.known) allRefundsKnown = false;
+    }
+
+    for (var mandatoryIndex = 0; mandatoryIndex < mandatory.length; mandatoryIndex++) {
+      var mandatoryRow = mandatory[mandatoryIndex];
+      if (maxQuantity !== Infinity && totalQuantity + mandatoryRow.quantityLimit > maxQuantity) {
+        return emptyGrandComboSalesPlan('mandatory-sales-exceed-cap', {
+          skipped: skipped,
+          bank: bank,
+          emergencyReserve: emergencyReserve,
+          recoveryCostBuffer: buffer,
+          targetTotalSold: targetTotalSold,
+          limits: { maxSellQuantity: maxQuantity, maxCpsShare: maxCpsShare,
+            maxCpsLoss: maxCpsLoss }
+        });
+      }
+      appendSale(mandatoryRow, mandatoryRow.quantityLimit);
+    }
+
+    optional.forEach(function (row) {
+      if (maxQuantity !== Infinity && totalQuantity >= maxQuantity) return;
+      if (targetTotalSold !== Infinity && totalQuantity >= targetTotalSold) return;
+      var quantity = row.quantityLimit;
+      if (maxQuantity !== Infinity) quantity = Math.min(quantity, maxQuantity - totalQuantity);
+      if (targetTotalSold !== Infinity) quantity = Math.min(quantity, targetTotalSold - totalQuantity);
+      if (row.cpsPerUnit > 0) {
+        quantity = Math.min(quantity, Math.floor(
+          Math.max(0, maxCpsLoss - totalCpsLoss) / row.cpsPerUnit + 1e-12));
+      }
+      if (quantity > 0) appendSale(row, quantity);
+    });
+
+    var netLoss = Math.max(0, gross - refund);
+    var requiredBank = Math.max(0, gross * buffer - refund) + emergencyReserve;
+    var shortfall = Math.max(0, requiredBank - bank);
+    var targetReached = targetTotalSold === Infinity ? true : totalQuantity >= targetTotalSold;
+    var action = !sales.length ? 'none' : (shortfall > 0 ? 'reserve' : 'sell');
+    var reason = !sales.length ? 'no-combo-sales' :
+      (shortfall > 0 ? 'combo-recovery-bank-shortfall' :
+        (targetReached ? 'target-total-sold-reached' : 'partial-safe-sales'));
+    return {
+      action: action,
+      reason: reason,
+      sales: sales,
+      skipped: skipped,
+      totalQuantity: totalQuantity,
+      totalCpsLoss: totalCpsLoss,
+      totalCpsShare: totalCps > 0 ? totalCpsLoss / totalCps : 0,
+      gross: gross,
+      refund: refund,
+      netLoss: netLoss,
+      requiredBank: requiredBank,
+      shortfall: shortfall,
+      grossBuyback: gross,
+      guaranteedRefund: refund,
+      requiredPreSaleBank: requiredBank,
+      bank: bank,
+      funded: shortfall <= 0,
+      targetTotalSold: targetTotalSold,
+      targetReached: targetReached,
+      recoveryCostBuffer: buffer,
+      emergencyReserve: emergencyReserve,
+      cpsOpportunitySeconds: opportunitySeconds,
+      estimatedClickMultiplier: 1 + totalQuantity * nonNegative(firstDefined(
+        options.godzamokRate, input.godzamokRate), 0.01),
+      confidence: allRefundsKnown ? 'exact' : 'conservative',
+      limits: {
+        maxSellQuantity: maxQuantity,
+        maxCpsShare: maxCpsShare,
+        maxCpsLoss: maxCpsLoss,
+        minKeep: defaultKeep
+      }
+    };
+  }
+
   function planGodzamokSale(input, options) {
     input = input || {};
     options = options || input.options || {};
@@ -1064,6 +1616,12 @@
     predictFtHoF: predictFtHoF,
     predictFtHoFQueue: predictFtHoFQueue,
     predictFtHoFSequence: predictFtHoFQueue,
+    computeWizardTowerMaxMagic: computeWizardTowerMaxMagic,
+    computeFtHoFCost: computeFtHoFCost,
+    planWizardTowerDualCast: planWizardTowerDualCast,
+    planFtHoFGrandComboQueue: planFtHoFGrandComboQueue,
+    planGrandComboSales: planGrandComboSales,
+    planComboSales: planGrandComboSales,
     findComplementaryBuff: findComplementaryBuff,
     planGrowthPurchase: planPurchaseCandidates,
     planPurchaseCandidates: planPurchaseCandidates,

@@ -34,6 +34,8 @@ test('exports CommonJS API and exposes the same API through the browser UMD path
   assert.equal(typeof core.predictFtHoF.queue, 'function');
   assert.equal(typeof core.planGrowthPurchase, 'function');
   assert.equal(typeof core.planGodzamokSales, 'function');
+  assert.equal(typeof core.planGrandComboSales, 'function');
+  assert.strictEqual(core.planComboSales, core.planGrandComboSales);
   assert.equal(typeof core.planPurchaseCandidates, 'function');
 
   const source = fs.readFileSync(path.join(__dirname, 'core.js'), 'utf8');
@@ -41,7 +43,7 @@ test('exports CommonJS API and exposes the same API through the browser UMD path
   vm.createContext(context);
   vm.runInContext(source, context, { filename: 'core.js' });
   assert.equal(typeof context.CPSOptimizer3Core.predictFtHoF, 'function');
-  assert.equal(context.CPSOptimizer3Core.version, '3.0.0');
+  assert.equal(context.CPSOptimizer3Core.version, '3.1.0');
 });
 
 test('private ARC4 matches save seed nmoqq total 25: backfire Ruin', () => {
@@ -302,6 +304,188 @@ test('Godzamok sale plan applies CpS-share and quantity ceilings low-CpS first',
   assert.equal(plan.totalQuantity, 50);
   assert.ok(plan.totalCpsShare <= 0.0005 + Number.EPSILON);
   assert.ok(plan.totalQuantity <= 80);
+});
+
+test('Wizard tower dual-cast planner models cost reduction and magic clamping', () => {
+  const plan = core.planWizardTowerDualCast({
+    wizardTowerCount: 694,
+    wizardTowerLevel: 1,
+    currentMagic: 112,
+    firstCastCost: 76,
+    supremeIntellectAuraMult: 0.1
+  }, { minKeep: 1, maxSellQuantity: 1000 });
+
+  assert.equal(plan.possible, true);
+  assert.equal(plan.magicAvailableForSecond, 36);
+  assert.equal(plan.targetWizardTowersAfterSell, 81);
+  assert.equal(plan.wizardTowersToSell, 613);
+  assert.equal(plan.maxMagicAfter, 45);
+  assert.equal(plan.secondCastCostAfterSell, 36);
+  assert.equal(plan.magicAfterClamp, 36);
+
+  const clamped = core.planWizardTowerDualCast({
+    wizardTowerCount: 20,
+    wizardTowerLevel: 1,
+    magicAvailableForSecond: 3,
+    supremeIntellectAuraMult: 0
+  }, { minKeep: 1, maxSellQuantity: 19 });
+  assert.equal(clamped.possible, false);
+});
+
+test('grand combo queue planner burns only to the best adjacent pair', () => {
+  const queue = [
+    { effect: 'clot', name: 'Clot' },
+    { effect: 'frenzy', name: 'Frenzy' },
+    { effect: 'click frenzy', name: 'Click Frenzy' },
+    { effect: 'building special', name: 'Building Special' }
+  ];
+  const plan = core.planFtHoFGrandComboQueue(queue, { maxBurns: 3 });
+  assert.equal(plan.action, 'advance');
+  assert.equal(plan.targetOffset, 1);
+  assert.equal(plan.burnCount, 1);
+  assert.equal(plan.first.name, 'Frenzy');
+  assert.equal(plan.second.name, 'Click Frenzy');
+
+  const held = core.planFtHoFGrandComboQueue(queue.slice(1), { maxBurns: 2 });
+  assert.equal(held.action, 'hold');
+  assert.equal(held.targetOffset, 0);
+});
+
+test('grand combo sale planner combines mandatory towers with the cheapest optional sales', () => {
+  const candidates = [
+    {
+      id: 7, name: 'Wizard tower', amount: 100, totalCps: 100,
+      mandatory: true, plannedQuantity: 20,
+      buybackCostForQuantity: quantity => quantity * 10,
+      refundForQuantity: quantity => quantity * 2
+    },
+    {
+      id: 2, name: 'Farm', amount: 100, totalCps: 100, plannedQuantity: 50,
+      buybackCostForQuantity: quantity => quantity * 2,
+      refundForQuantity: quantity => quantity
+    },
+    {
+      id: 3, name: 'Mine', amount: 100, totalCps: 1, plannedQuantity: 50,
+      buybackCostForQuantity: quantity => quantity * 5,
+      refundForQuantity: quantity => quantity * 4
+    }
+  ];
+  const before = JSON.stringify(candidates.map(candidate => ({
+    id: candidate.id, amount: candidate.amount, plannedQuantity: candidate.plannedQuantity
+  })));
+  const plan = core.planGrandComboSales({
+    bank: 100,
+    totalCps: 1000,
+    candidates
+  }, {
+    targetTotalSold: 30,
+    maxSellQuantity: 40,
+    maxCpsShare: 0.2,
+    minKeep: 50,
+    cpsOpportunitySeconds: 10,
+    recoveryCostBuffer: 1.05,
+    emergencyReserve: 10
+  });
+
+  assert.equal(plan.action, 'reserve');
+  assert.equal(plan.reason, 'combo-recovery-bank-shortfall');
+  assert.deepEqual(plan.sales.map(sale => [sale.name, sale.quantity, sale.mandatory]), [
+    ['Wizard tower', 20, true],
+    ['Mine', 10, false]
+  ]);
+  assert.equal(plan.sales.filter(sale => sale.name === 'Wizard tower').length, 1,
+    'the mandatory Wizard sale must be counted exactly once');
+  assert.equal(plan.gross, 250);
+  assert.equal(plan.refund, 80);
+  assert.equal(plan.netLoss, 170);
+  assert.equal(plan.requiredBank, 192.5,
+    'the buffer is applied once before subtracting guaranteed refunds');
+  assert.equal(plan.requiredPreSaleBank, 192.5);
+  assert.equal(plan.shortfall, 92.5);
+  assert.equal(plan.funded, false);
+  assert.equal(plan.targetReached, true);
+  assert.equal(JSON.stringify(candidates.map(candidate => ({
+    id: candidate.id, amount: candidate.amount, plannedQuantity: candidate.plannedQuantity
+  }))), before, 'the pure planner must not mutate candidates');
+});
+
+test('grand combo optional sales exclude towers and honor economic order, minKeep and caps', () => {
+  const plan = core.planComboSales({
+    bank: 1000,
+    totalCps: 1000,
+    sales: [
+      {
+        id: 7, name: 'Wizard tower', amount: 20, totalCps: 0,
+        mandatory: true, plannedQuantity: 5, minKeep: 1,
+        buybackCostForQuantity: quantity => quantity * 10,
+        refundForQuantity: quantity => quantity * 2
+      },
+      {
+        id: 70, name: 'Wizard tower', amount: 100, totalCps: 0,
+        plannedQuantity: 50,
+        buybackCostForQuantity: quantity => quantity,
+        refundForQuantity: quantity => quantity
+      },
+      {
+        id: 2, name: 'Cheap but productive', amount: 60, totalCps: 600,
+        plannedQuantity: 20,
+        buybackCostForQuantity: quantity => quantity,
+        refundForQuantity: quantity => quantity
+      },
+      {
+        id: 3, name: 'Costly but idle', amount: 60, totalCps: 0,
+        plannedQuantity: 20,
+        buybackCostForQuantity: quantity => quantity * 5,
+        refundForQuantity: () => 0
+      }
+    ]
+  }, {
+    targetTotalSold: 12,
+    maxSellQuantity: 12,
+    maxCpsShare: 0.01,
+    minKeep: 50,
+    cpsOpportunitySeconds: 1,
+    recoveryCostBuffer: 1.05
+  });
+
+  assert.equal(plan.action, 'sell');
+  assert.equal(plan.totalQuantity, 12);
+  assert.deepEqual(plan.sales.map(sale => [sale.name, sale.quantity]), [
+    ['Wizard tower', 5],
+    ['Costly but idle', 7]
+  ]);
+  assert.ok(plan.skipped.some(entry => entry.id === 70 &&
+    entry.reason === 'optional-wizard-tower-excluded'));
+  assert.equal(plan.sales.some(sale => sale.name === 'Cheap but productive'), false,
+    'CpS opportunity must make the apparently free sale less attractive');
+  assert.equal(plan.gross, 85);
+  assert.equal(plan.refund, 10);
+  assert.equal(plan.netLoss, 75);
+  close(plan.requiredBank, 79.25);
+  assert.equal(plan.shortfall, 0);
+  assert.equal(plan.targetReached, true);
+  assert.ok(plan.totalCpsShare <= 0.01);
+});
+
+test('grand combo sale planner fails closed when mandatory sales exceed the total cap', () => {
+  const plan = core.planGrandComboSales({
+    bank: 1000,
+    candidates: [{
+      id: 7, name: 'Wizard tower', amount: 100, totalCps: 0,
+      mandatory: true, plannedQuantity: 20,
+      buybackCostForQuantity: quantity => quantity,
+      refundForQuantity: quantity => quantity * 0.25
+    }]
+  }, {
+    targetTotalSold: 10,
+    maxSellQuantity: 10,
+    minKeep: 1,
+    recoveryCostBuffer: 1.05
+  });
+
+  assert.equal(plan.action, 'none');
+  assert.equal(plan.reason, 'mandatory-sales-exceed-cap');
+  assert.deepEqual(plan.sales, []);
 });
 
 (async () => {
